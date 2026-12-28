@@ -1,0 +1,1705 @@
+/* FloatDo widget renderer — vanilla JS, no framework, no network access. */
+(() => {
+  'use strict';
+
+  const api = window.floatdo;
+  const $ = (id) => document.getElementById(id);
+
+  // ---------------------------------------------------------------------
+  // Icons (trusted static SVG)
+  // ---------------------------------------------------------------------
+  const ICONS = {
+    check: '<path d="M20 6 9 17l-5-5"/>',
+    plus: '<path d="M5 12h14M12 5v14"/>',
+    minus: '<path d="M5 12h14"/>',
+    x: '<path d="M18 6 6 18M6 6l12 12"/>',
+    sync: '<path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/>',
+    gear: '<path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/>',
+    calendar: '<rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/>',
+    pencil: '<path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/>',
+    trash: '<path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><path d="M10 11v6M14 11v6"/>',
+    repeat: '<path d="m17 2 4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="m7 22-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/>',
+    chevronDown: '<path d="m6 9 6 6 6-6"/>',
+    pin: '<path d="M9 4h6l-1 6 3 3v2H7v-2l3-3-1-6Z"/><path d="M12 15v6"/>',
+    note: '<path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/><path d="M9 12h6M9 16h4"/>',
+    send: '<path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/>',
+    spark: '<path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3Z"/><path d="M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9L19 15Z"/>',
+  };
+
+  function svg(name, size = 16, strokeWidth = 1.9) {
+    return `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="${strokeWidth}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name] || ''}</svg>`;
+  }
+
+  // ---------------------------------------------------------------------
+  // DOM helpers
+  // ---------------------------------------------------------------------
+  function h(tag, attrs, ...children) {
+    const el = document.createElement(tag);
+    if (attrs) {
+      for (const [k, v] of Object.entries(attrs)) {
+        if (v === null || v === undefined || v === false) continue;
+        if (k === 'class') el.className = v;
+        else if (k === 'dataset') Object.assign(el.dataset, v);
+        else if (k.startsWith('on') && typeof v === 'function') el.addEventListener(k.slice(2).toLowerCase(), v);
+        else if (k in el) {
+          try {
+            el[k] = v;
+          } catch {
+            el.setAttribute(k, v);
+          }
+        } else el.setAttribute(k, v === true ? '' : v);
+      }
+    }
+    for (const c of children.flat(4)) {
+      if (c === null || c === undefined || c === false) continue;
+      el.append(c.nodeType ? c : document.createTextNode(String(c)));
+    }
+    return el;
+  }
+
+  function btn(label, cls, onclick) {
+    return h('button', { class: `btn ${cls}`, onclick }, label);
+  }
+
+  const EMPTY_ART = `
+    <svg viewBox="0 0 96 96" fill="none" aria-hidden="true">
+      <rect x="26" y="12" width="54" height="60" rx="12" fill="var(--accent-soft)" transform="rotate(8 53 42)"/>
+      <rect x="16" y="19" width="57" height="63" rx="13" fill="var(--card-solid)" stroke="var(--line-strong)" stroke-width="2"/>
+      <rect x="28" y="34" width="25" height="5" rx="2.5" fill="var(--ink-3)" opacity=".42"/>
+      <rect x="28" y="46" width="33" height="5" rx="2.5" fill="var(--ink-3)" opacity=".26"/>
+      <rect x="28" y="58" width="19" height="5" rx="2.5" fill="var(--ink-3)" opacity=".18"/>
+      <circle cx="70" cy="70" r="14" fill="var(--accent)"/>
+      <path d="M64 70.2l4 4 8-8.5" stroke="var(--accent-ink)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+    </svg>`;
+
+  const els = {
+    pill: $('pill'),
+    pillText: $('pillText'),
+    btnExpand: $('btnExpand'),
+    dateLabel: $('dateLabel'),
+    modeSeg: $('modeSeg'),
+    notesBar: $('notesBar'),
+    notesHint: $('notesHint'),
+    aiBar: $('aiBar'),
+    aiHint: $('aiHint'),
+    noteEditor: $('noteEditor'),
+    neBack: $('neBack'),
+    nePolish: $('nePolish'),
+    neStatus: $('neStatus'),
+    nePin: $('nePin'),
+    neDelete: $('neDelete'),
+    neTitle: $('neTitle'),
+    neBody: $('neBody'),
+    btnSync: $('btnSync'),
+    syncIco: $('syncIco'),
+    btnSettings: $('btnSettings'),
+    btnCollapse: $('btnCollapse'),
+    btnClose: $('btnClose'),
+    tabs: $('tabs'),
+    cntAll: $('cntAll'),
+    cntToday: $('cntToday'),
+    cntImportant: $('cntImportant'),
+    progress: $('progress'),
+    progressLabel: $('progressLabel'),
+    progressBar: $('progressBar'),
+    list: $('list'),
+    btnDue: $('btnDue'),
+    dueIco: $('dueIco'),
+    dueLabel: $('dueLabel'),
+    btnDueClear: $('btnDueClear'),
+    quickAdd: $('quickAdd'),
+    duePicker: $('duePicker'),
+    btnAdd: $('btnAdd'),
+    footnote: $('footnote'),
+    grip: $('grip'),
+    toast: $('toast'),
+  };
+
+  let state = null;
+  const ui = {
+    view: 'tasks',
+    editingId: null,
+    editDraft: null,
+    due: null,
+    doneExpanded: false,
+    pending: new Set(),
+    toastTimer: null,
+    resetScroll: false,
+    adding: false,
+    noteId: null,
+    noteDraft: null,
+    noteTimer: null,
+    noteDirty: false,
+    noteStatus: '',
+    noteStatusErr: false,
+    noteSaving: null,
+    noteBusy: false,
+    aiMessages: [],
+    aiBusy: false,
+    aiStick: true,
+  };
+
+  // ---------------------------------------------------------------------
+  // Date helpers
+  // ---------------------------------------------------------------------
+  const pad = (n) => String(n).padStart(2, '0');
+  const WEEK = ['日', '一', '二', '三', '四', '五', '六'];
+
+  function ymd(d) {
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  }
+  function todayStr() {
+    return ymd(new Date());
+  }
+  function parseYmd(s) {
+    const [y, m, d] = s.split('-').map(Number);
+    return new Date(y, m - 1, d);
+  }
+  function dayDiff(a, b) {
+    return Math.round((parseYmd(a) - parseYmd(b)) / 86400000);
+  }
+  function fmtTime(ts) {
+    const d = new Date(ts);
+    return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  }
+  function fmtHeaderDate(d) {
+    return `${d.getMonth() + 1}月${d.getDate()}日 周${WEEK[d.getDay()]}`;
+  }
+
+  function isOverdue(task, todayS, now) {
+    if (!task.due) return false;
+    const diff = dayDiff(task.due, todayS);
+    if (diff < 0) return true;
+    if (diff === 0 && task.dueAt && !task.allDay && new Date(task.dueAt).getTime() < now) return true;
+    return false;
+  }
+
+  function groupOf(task, todayS, now) {
+    if (!task.due) return 'none';
+    const diff = dayDiff(task.due, todayS);
+    if (diff < 0) return 'overdue';
+    if (diff === 0) return isOverdue(task, todayS, now) ? 'overdue' : 'today';
+    if (diff === 1) return 'tomorrow';
+    return 'later';
+  }
+
+  function dueMeta(task, todayS, now) {
+    if (!task.due) return null;
+    const diff = dayDiff(task.due, todayS);
+    const time = task.dueTime ? ` ${task.dueTime}` : '';
+    if (diff < 0) return { label: `逾期 ${-diff} 天`, cls: 'overdue' };
+    if (diff === 0) {
+      return { label: `今天${time}`, cls: isOverdue(task, todayS, now) ? 'overdue' : 'today' };
+    }
+    if (diff === 1) return { label: `明天${time}`, cls: '' };
+    const d = parseYmd(task.due);
+    if (diff < 7) return { label: `周${WEEK[d.getDay()]}${time}`, cls: '' };
+    const sameYear = d.getFullYear() === new Date().getFullYear();
+    const date = sameYear ? `${d.getMonth() + 1}月${d.getDate()}日` : `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日`;
+    return { label: date + time, cls: '' };
+  }
+
+  function cmpTask(a, b) {
+    if ((b.priority || 0) !== (a.priority || 0)) return (b.priority || 0) - (a.priority || 0);
+    const ad = a.due || '9999-99-99';
+    const bd = b.due || '9999-99-99';
+    if (ad !== bd) return ad < bd ? -1 : 1;
+    const at = a.dueAt ? Date.parse(a.dueAt) : 0;
+    const bt = b.dueAt ? Date.parse(b.dueAt) : 0;
+    if (at !== bt) return at - bt;
+    return (a.createdAt || 0) - (b.createdAt || 0);
+  }
+
+  const GROUP_ORDER = ['overdue', 'today', 'tomorrow', 'later', 'none'];
+  const GROUP_TITLE = { overdue: '逾期', today: '今天', tomorrow: '明天', later: '以后', none: '无日期' };
+
+  function buildGroups(tasks, todayS, now) {
+    const buckets = { overdue: [], today: [], tomorrow: [], later: [], none: [] };
+    for (const t of tasks) buckets[groupOf(t, todayS, now)].push(t);
+    for (const k of GROUP_ORDER) buckets[k].sort(cmpTask);
+    return GROUP_ORDER.filter((k) => buckets[k].length).map((k) => ({ key: k, title: GROUP_TITLE[k], tasks: buckets[k] }));
+  }
+
+  function parseNaturalDate(token) {
+    const base = new Date();
+    base.setHours(0, 0, 0, 0);
+    const add = (n) => {
+      const d = new Date(base);
+      d.setDate(d.getDate() + n);
+      return ymd(d);
+    };
+    const fixed = { 今天: 0, 明天: 1, 后天: 2, 大后天: 3 };
+    if (token in fixed) return add(fixed[token]);
+    const m = token.match(/^(下下周|下周)?周([一二三四五六日天])$/);
+    if (!m) return null;
+    const idxMap = { 一: 1, 二: 2, 三: 3, 四: 4, 五: 5, 六: 6, 日: 7, 天: 7 };
+    const target = idxMap[m[2]];
+    const mondayOffset = (base.getDay() + 6) % 7; // 0 = Monday
+    if (!m[1]) {
+      let diff = target - (mondayOffset + 1);
+      if (diff < 0) diff += 7;
+      return add(diff);
+    }
+    const weeks = m[1] === '下下周' ? 2 : 1;
+    return add(7 - mondayOffset + (weeks - 1) * 7 + (target - 1));
+  }
+
+  // ---------------------------------------------------------------------
+  // Toast
+  // ---------------------------------------------------------------------
+  function showToast(message, type = 'info', duration = 2400) {
+    if (!message) return;
+    if (ui.toastTimer) {
+      clearTimeout(ui.toastTimer);
+      ui.toastTimer = null;
+    }
+    els.toast.textContent = message;
+    els.toast.className = `toast show ${type}`;
+    ui.toastTimer = setTimeout(() => {
+      ui.toastTimer = null;
+      els.toast.className = 'toast';
+    }, duration);
+  }
+
+  // ---------------------------------------------------------------------
+  // Renderers
+  // ---------------------------------------------------------------------
+  function render() {
+    if (!state) return;
+    const cfg = state.config;
+    document.documentElement.dataset.theme = state.theme || cfg.theme;
+    document.body.classList.toggle('collapsed', !!cfg.widget.collapsed);
+    const view = ui.view;
+    document.body.classList.toggle('view-notes', view === 'notes');
+    document.body.classList.toggle('view-ai', view === 'ai');
+    document.body.classList.toggle('editing-note', view === 'notes' && !!ui.noteId);
+
+    const todayS = todayStr();
+    const now = Date.now();
+
+    els.dateLabel.textContent = fmtHeaderDate(new Date());
+    els.quickAdd.placeholder =
+      view === 'notes' ? '记一条笔记，回车保存' : view === 'ai' ? '问 AI：今天先做什么？' : '添加工作待办，回车保存';
+    els.btnAdd.innerHTML = svg(view === 'ai' ? 'send' : 'plus', 15, 2.3);
+    renderSync();
+    renderModeSeg();
+
+    if (view === 'notes') renderNotesView(todayS, now);
+    else if (view === 'ai') renderAiView();
+    else renderTasksView(todayS, now);
+
+    renderPill(todayS, now);
+  }
+
+  function renderModeSeg() {
+    for (const b of els.modeSeg.querySelectorAll('.mode-btn')) {
+      const active = b.dataset.mode === ui.view;
+      b.classList.toggle('active', active);
+      b.setAttribute('aria-selected', active ? 'true' : 'false');
+    }
+  }
+
+  function renderTasksView(todayS, now) {
+    els.notesBar.hidden = true;
+    els.aiBar.hidden = true;
+    els.noteEditor.hidden = true;
+    els.list.hidden = false;
+    renderTabs(todayS);
+    renderProgress(todayS);
+
+    const prevScroll = els.list.scrollTop;
+    const tab = state.config.widget.tab;
+    let tasks = state.tasks;
+    if (tab === 'today') tasks = tasks.filter((t) => t.due && t.due <= todayS);
+    else if (tab === 'important') tasks = tasks.filter((t) => t.priority >= 2);
+
+    for (const id of [...ui.pending]) {
+      if (!state.tasks.some((t) => t.id === id)) ui.pending.delete(id);
+    }
+    if (ui.editingId && !state.tasks.some((t) => t.id === ui.editingId && t.source === 'local')) {
+      ui.editingId = null;
+      ui.editDraft = null;
+    }
+
+    els.list.textContent = '';
+    if (!tasks.length) {
+      els.list.append(renderEmpty(tab));
+    } else {
+      const frag = document.createDocumentFragment();
+      for (const g of buildGroups(tasks, todayS, now)) {
+        const gt = h('div', { class: `group-title${g.key === 'overdue' ? ' overdue' : ''}` });
+        if (g.key === 'overdue') gt.append(h('span', { class: 'g-dot' }));
+        gt.append(h('span', {}, g.title), h('span', { class: 'g-count' }, String(g.tasks.length)));
+        frag.append(gt);
+        for (const t of g.tasks) frag.append(renderTask(t, todayS, now));
+      }
+      els.list.append(frag);
+    }
+    if (tab !== 'important') {
+      const doneSec = renderDoneSection();
+      if (doneSec) els.list.append(doneSec);
+    }
+
+    els.list.scrollTop = ui.resetScroll ? 0 : prevScroll;
+    ui.resetScroll = false;
+
+    renderFootnote();
+
+    if (ui.editingId) {
+      const inp = els.list.querySelector('.editor input[type="text"]');
+      if (inp && document.activeElement !== inp) {
+        inp.focus();
+        try {
+          inp.setSelectionRange(inp.value.length, inp.value.length);
+        } catch {
+          /* ignore */
+        }
+      }
+    }
+  }
+
+  // ---------------------------------------------------------------------
+  // Notes view
+  // ---------------------------------------------------------------------
+  const NOTE_ART = `
+    <svg viewBox="0 0 96 96" fill="none" aria-hidden="true">
+      <rect x="22" y="14" width="52" height="66" rx="12" fill="var(--accent-soft)" transform="rotate(7 48 47)"/>
+      <rect x="20" y="16" width="54" height="66" rx="13" fill="var(--card-solid)" stroke="var(--line-strong)" stroke-width="2"/>
+      <rect x="32" y="32" width="30" height="5" rx="2.5" fill="var(--ink-3)" opacity=".42"/>
+      <rect x="32" y="44" width="26" height="5" rx="2.5" fill="var(--ink-3)" opacity=".26"/>
+      <rect x="32" y="56" width="18" height="5" rx="2.5" fill="var(--ink-3)" opacity=".18"/>
+      <path d="M64 58l12-12 5 5-12 12-6 1 1-6Z" fill="var(--accent)"/>
+    </svg>`;
+
+  function fmtNoteTime(ts) {
+    if (!ts) return '';
+    const d = new Date(ts);
+    const now = new Date();
+    const sameDay = d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth() && d.getDate() === now.getDate();
+    if (sameDay) {
+      const mins = Math.floor((Date.now() - ts) / 60000);
+      if (mins <= 0) return '刚刚';
+      return `今天 ${fmtTime(ts)}`;
+    }
+    const yest = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
+    if (d.getFullYear() === yest.getFullYear() && d.getMonth() === yest.getMonth() && d.getDate() === yest.getDate()) return '昨天';
+    if (d.getFullYear() === now.getFullYear()) return `${d.getMonth() + 1}月${d.getDate()}日`;
+    return `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日`;
+  }
+
+  function renderNotesView(todayS, now) {
+    const notes = state.notes || [];
+    els.notesHint.textContent = notes.length ? `共 ${notes.length} 篇` : '';
+    els.notesBar.hidden = false;
+    els.aiBar.hidden = true;
+
+    if (ui.noteId) {
+      const n = notes.find((x) => x.id === ui.noteId);
+      if (!n) {
+        // 笔记在别处被删除（同步合并）或已不存在：退出编辑
+        if (ui.noteTimer) {
+          clearTimeout(ui.noteTimer);
+          ui.noteTimer = null;
+        }
+        ui.noteId = null;
+        ui.noteDraft = null;
+        document.body.classList.remove('editing-note');
+        els.noteEditor.hidden = true;
+        render();
+        return;
+      }
+      els.noteEditor.hidden = false;
+      els.list.hidden = true;
+      // 只同步「置顶 / 删除」按钮的状态，绝不动输入框里正在输入的内容
+      els.nePin.classList.toggle('on', !!n.pinned);
+      els.nePin.title = n.pinned ? '取消置顶' : '置顶这篇笔记';
+      els.nePolish.disabled = !!ui.noteBusy;
+      els.nePolish.textContent = ui.noteBusy ? 'AI 整理中…' : 'AI 整理';
+      els.neStatus.textContent = ui.noteStatus || '';
+      els.neStatus.className = `ne-status${ui.noteStatusErr ? ' err' : ''}`;
+      return;
+    }
+
+    els.noteEditor.hidden = true;
+    els.list.hidden = false;
+    const prevScroll = els.list.scrollTop;
+    els.list.textContent = '';
+    if (!notes.length) {
+      els.list.append(renderNotesEmpty());
+    } else {
+      const frag = document.createDocumentFragment();
+      for (const n of notes) frag.append(renderNoteCard(n));
+      els.list.append(frag);
+    }
+    els.list.scrollTop = ui.resetScroll ? 0 : prevScroll;
+    ui.resetScroll = false;
+  }
+
+  function renderNotesEmpty() {
+    const wrap = h('div', { class: 'empty' });
+    const art = h('div', { class: 'empty-art' });
+    art.innerHTML = NOTE_ART;
+    wrap.append(
+      art,
+      h('div', { class: 'empty-title' }, '随手记点东西'),
+      h('div', { class: 'empty-sub' }, '会议纪要、临时信息、想法灵感都可以丢在这里。自动保存在本机，开启同步后跟随待办一起合并到其它设备。'),
+      h(
+        'div',
+        { class: 'empty-actions' },
+        h('button', { class: 'btn btn-primary', onclick: startNewNote }, '写第一条笔记'),
+      ),
+    );
+    return wrap;
+  }
+
+  function renderNoteCard(n) {
+    const title = n.title || deriveTitle(n.body);
+    const preview = (n.body || '').trim();
+    const pinBtn = h('button', {
+      class: `mini-btn${n.pinned ? ' on' : ''}`,
+      title: n.pinned ? '取消置顶' : '置顶',
+      'aria-label': n.pinned ? '取消置顶' : '置顶笔记',
+      onclick: (e) => {
+        e.stopPropagation();
+        toggleNotePin(n);
+      },
+    });
+    pinBtn.innerHTML = svg('pin', 13, 2);
+    const delBtn = h('button', {
+      class: 'mini-btn danger',
+      title: '删除笔记',
+      'aria-label': '删除笔记',
+      onclick: (e) => {
+        e.stopPropagation();
+        deleteNote(n);
+      },
+    });
+    delBtn.innerHTML = svg('trash', 13, 2);
+
+    const meta = h('div', { class: 'note-meta' });
+    if (n.pinned) meta.append(h('span', { class: 'note-pinned-tag' }, '置顶'));
+    meta.append(h('span', {}, fmtNoteTime(n.updatedAt)));
+
+    return h(
+      'div',
+      { class: `note${n.pinned ? ' pinned' : ''}`, dataset: { id: n.id }, onclick: () => openNote(n.id) },
+      h('div', { class: 'note-top' }, h('div', { class: 'note-title', title }, title), h('div', { class: 'note-actions' }, pinBtn, delBtn)),
+      h('div', { class: `note-preview${preview ? '' : ' blank'}` }, preview || '（空白笔记，点开继续写）'),
+      meta,
+    );
+  }
+
+  /** 没填标题时，用正文第一行当标题（与主进程 deriveNoteTitle 的规则一致） */
+  function deriveTitle(body) {
+    const line = String(body || '').split(/\r?\n/).map((s) => s.trim()).find(Boolean) || '';
+    return line.replace(/^#+\s*/, '').slice(0, 40) || '未命名笔记';
+  }
+
+  // ---------------------------------------------------------------------
+  // AI view
+  // ---------------------------------------------------------------------
+  const AI_ART = `
+    <svg viewBox="0 0 96 96" fill="none" aria-hidden="true">
+      <rect x="18" y="22" width="60" height="46" rx="15" fill="var(--accent-soft)"/>
+      <rect x="22" y="26" width="52" height="42" rx="13" fill="var(--card-solid)" stroke="var(--line-strong)" stroke-width="2"/>
+      <path d="M36 47h10M36 54h16" stroke="var(--ink-3)" stroke-width="4" stroke-linecap="round" opacity=".45"/>
+      <path d="M62 16l2.6 6.9L71.5 25.5l-6.9 2.6L62 35l-2.6-6.9L52.5 25.5l6.9-2.6L62 16Z" fill="var(--accent)"/>
+      <path d="M76 40l1.5 4L81.5 45.5l-4 1.5L76 51l-1.5-4L70.5 45.5l4-1.5L76 40Z" fill="var(--accent)" opacity=".7"/>
+    </svg>`;
+
+  function aiReady() {
+    return !!(state && state.ai && state.ai.ready);
+  }
+
+  function renderAiView() {
+    els.notesBar.hidden = true;
+    els.aiBar.hidden = false;
+    els.noteEditor.hidden = true;
+    els.list.hidden = false;
+    const ai = (state && state.ai) || {};
+    els.aiHint.textContent = ai.ready ? `· ${ai.model || '已配置'}` : '· 尚未配置';
+    els.aiHint.className = `notes-hint${ai.ready ? '' : ' ai-warn'}`;
+
+    const prevScroll = els.list.scrollTop;
+    els.list.textContent = '';
+    const wrap = h('div', { class: 'ai-wrap' });
+
+    const chips = h('div', { class: 'ai-chips' });
+    const chip = (label, title, onclick) => h('button', { class: 'ai-chip', title, onclick }, label);
+    if (ai.ready) {
+      chips.append(
+        chip('今日简报', '根据当前待办与笔记生成今日工作简报', () => runAi('brief')),
+        chip('本周小结', '总结本周完成情况与下周重点', () => runAi('weekly')),
+        chip('拆解任务', '把最紧急的一条待办拆成可执行步骤', () => runAi('breakdown')),
+      );
+      if (ui.aiMessages.length) {
+        chips.append(
+          chip('清空', '清空当前对话记录', () => {
+            if (ui.aiBusy) return;
+            ui.aiMessages = [];
+            render();
+          }),
+        );
+      }
+    }
+    wrap.append(chips);
+
+    if (!ai.ready) {
+      wrap.append(renderAiSetup());
+    } else if (!ui.aiMessages.length) {
+      wrap.append(
+        h(
+          'div',
+          { class: 'ai-intro' },
+          '点上面的快捷指令，或者直接问：',
+          h('br'),
+          h('span', { class: 'ai-intro-ex' }, '「今天先做什么？」「帮我把这周的工作排出优先级」'),
+        ),
+      );
+    }
+
+    for (const m of ui.aiMessages) wrap.append(renderAiMessage(m));
+    if (ui.aiBusy) {
+      wrap.append(
+        h(
+          'div',
+          { class: 'ai-msg assistant' },
+          h('div', { class: 'ai-bubble' }, h('span', { class: 'ai-typing' }, h('i'), h('i'), h('i')), h('span', { class: 'ai-thinking' }, 'AI 正在思考…')),
+        ),
+      );
+    }
+    els.list.append(wrap);
+    els.list.scrollTop = ui.aiStick ? els.list.scrollHeight : prevScroll;
+  }
+
+  function renderAiSetup() {
+    const wrap = h('div', { class: 'empty ai-empty' });
+    const art = h('div', { class: 'empty-art' });
+    art.innerHTML = AI_ART;
+    wrap.append(
+      art,
+      h('div', { class: 'empty-title' }, '让 AI 当你的工作搭档'),
+      h('div', { class: 'empty-sub' }, '接入你自己的大模型（OpenAI、DeepSeek、通义千问、Kimi、本地 Ollama 都可以），浮签就能帮你排优先级、拆解任务、整理笔记。'),
+      h('div', { class: 'empty-actions' }, h('button', { class: 'btn btn-primary', onclick: () => api.openSettings('ai') }, '去配置 AI 助手')),
+    );
+    return wrap;
+  }
+
+  /** 极简 Markdown 渲染：段落、标题、无序/有序列表、任务清单、**加粗**、`代码` */
+  function renderRich(text) {
+    const frag = document.createDocumentFragment();
+    const lines = String(text == null ? '' : text).replace(/\r\n/g, '\n').split('\n');
+    let listEl = null;
+    const inline = (parent, str) => {
+      const parts = String(str || '').split(/(\*\*[^*]+\*\*|`[^`]+`|\[[^\]]+\]\([^)]+\))/g);
+      for (const p of parts) {
+        if (!p) continue;
+        if (p.startsWith('**') && p.endsWith('**') && p.length > 4) parent.append(h('strong', {}, p.slice(2, -2)));
+        else if (p.startsWith('`') && p.endsWith('`') && p.length > 2) parent.append(h('code', {}, p.slice(1, -1)));
+        else if (p.startsWith('[')) {
+          const m = p.match(/^\[([^\]]+)\]\(([^)]+)\)$/);
+          if (m) parent.append(h('span', { class: 'ai-link' }, m[1]));
+          else parent.append(document.createTextNode(p));
+        } else parent.append(document.createTextNode(p));
+      }
+    };
+    for (const raw of lines) {
+      const line = raw.replace(/\s+$/, '');
+      if (!line.trim()) {
+        listEl = null;
+        continue;
+      }
+      const taskM = line.match(/^\s*[-*]\s+\[( |x|X)\]\s+(.*)$/);
+      const ulM = line.match(/^\s*[-*•]\s+(.*)$/);
+      const olM = line.match(/^\s*(\d+)[.、)]\s+(.*)$/);
+      const hm = line.match(/^\s*(#{1,4})\s+(.*)$/);
+      if (taskM || ulM || olM) {
+        const tag = olM && !taskM && !ulM ? 'ol' : 'ul';
+        if (!listEl || listEl.tagName.toLowerCase() !== tag) {
+          listEl = h(tag, { class: 'ai-list' });
+          frag.append(listEl);
+        }
+        const li = h('li', {});
+        if (taskM) {
+          li.className = 'ai-task';
+          li.append(h('span', { class: `ai-box${taskM[1].trim() ? ' done' : ''}` }, taskM[1].trim() ? '✓' : ''), h('span', {}, ''));
+          inline(li.lastChild, taskM[2]);
+        } else {
+          inline(li, olM && !ulM ? olM[2] : ulM[1]);
+        }
+        listEl.append(li);
+      } else if (hm) {
+        listEl = null;
+        const hh = h('div', { class: 'ai-h' }, '');
+        inline(hh, hm[2]);
+        frag.append(hh);
+      } else {
+        listEl = null;
+        const p = h('p', { class: 'ai-p' }, '');
+        inline(p, line);
+        frag.append(p);
+      }
+    }
+    return frag;
+  }
+
+  function renderAiMessage(m) {
+    if (m.role === 'user') {
+      return h('div', { class: 'ai-msg user' }, h('div', { class: 'ai-bubble' }, m.content));
+    }
+    if (m.error) {
+      return h(
+        'div',
+        { class: 'ai-msg assistant err' },
+        h('div', { class: 'ai-bubble' }, m.content),
+        h(
+          'div',
+          { class: 'ai-actions' },
+          h('button', { class: 'ai-act', onclick: () => api.openSettings('ai') }, '检查 AI 设置'),
+        ),
+      );
+    }
+    if (m.kind === 'breakdown') return renderBreakdownMessage(m);
+    const bubble = h('div', { class: 'ai-bubble' });
+    bubble.append(renderRich(m.content));
+    return h(
+      'div',
+      { class: 'ai-msg assistant' },
+      bubble,
+      h(
+        'div',
+        { class: 'ai-actions' },
+        h(
+          'button',
+          {
+            class: 'ai-act',
+            onclick: async () => {
+              await api.copyText(m.content);
+              showToast('已复制', 'success', 1400);
+            },
+          },
+          '复制',
+        ),
+        h('button', { class: 'ai-act', onclick: () => saveAiAsNote(m) }, '存为笔记'),
+      ),
+    );
+  }
+
+  function renderBreakdownMessage(m) {
+    const bubble = h('div', { class: 'ai-bubble ai-breakdown' });
+    bubble.append(h('div', { class: 'ai-breakdown-title' }, `拆解「${(m.task && m.task.title) || '任务'}」`));
+    const steps = h('div', { class: 'ai-steps' });
+    const updateBtn = () => {
+      if (!m.added) btn.textContent = `加入待办（${m.items.filter((x) => x.checked).length}）`;
+    };
+    m.items.forEach((it) => {
+      const cb = h('input', {
+        type: 'checkbox',
+        onchange: (e) => {
+          it.checked = e.target.checked;
+          updateBtn();
+        },
+      });
+      cb.checked = !!it.checked;
+      const metas = [];
+      if (it.due) metas.push(h('span', { class: 'ai-step-meta' }, it.due));
+      if (it.priority >= 2) metas.push(h('span', { class: 'ai-step-meta' }, it.priority >= 3 ? '高优先级' : '中优先级'));
+      const row = h('label', { class: `ai-step${it.checked ? '' : ' off'}` }, cb, h('span', { class: 'ai-step-title' }, it.title), ...metas);
+      steps.append(row);
+    });
+    const btn = h(
+      'button',
+      {
+        class: 'ai-add-btn',
+        onclick: async () => {
+          if (m.adding || m.added) return;
+          const picked = m.items.filter((x) => x.checked && x.title);
+          if (!picked.length) {
+            showToast('先勾选要加入待办的步骤', 'info', 1800);
+            return;
+          }
+          m.adding = true;
+          btn.disabled = true;
+          btn.textContent = '正在加入…';
+          let n = 0;
+          for (const it of picked) {
+            const res = await api.taskAdd({ title: it.title, due: it.due || null, priority: it.priority || 0 });
+            if (res && res.ok) n++;
+          }
+          m.adding = false;
+          m.added = n;
+          btn.textContent = `已加入 ${n} 条待办`;
+          if (n) showToast(`已把 ${n} 个步骤加入待办`, 'success', 2400);
+        },
+      },
+      '加入待办',
+    );
+    updateBtn();
+    if (m.added) {
+      btn.disabled = true;
+      btn.textContent = `已加入 ${m.added} 条待办`;
+    } else if (m.adding) {
+      btn.disabled = true;
+      btn.textContent = '正在加入…';
+    }
+    bubble.append(steps, btn);
+    return h('div', { class: 'ai-msg assistant' }, bubble);
+  }
+
+  async function saveAiAsNote(m) {
+    const title = deriveTitle(m.content).slice(0, 40);
+    const res = await api.noteAdd({ title, body: m.content });
+    if (!res || !res.ok) {
+      showToast((res && res.error) || '保存失败', 'error', 2600);
+      return;
+    }
+    showToast('已存为笔记（在「笔记」里查看）', 'success', 2400);
+  }
+
+  async function runAi(kind) {
+    if (!state || ui.aiBusy) return;
+    if (!aiReady()) {
+      api.openSettings('ai');
+      return;
+    }
+    ui.aiStick = true;
+    if (kind === 'brief' || kind === 'weekly') {
+      ui.aiMessages.push({ role: 'user', content: kind === 'weekly' ? '帮我生成本周工作小结' : '帮我生成今日工作简报' });
+      ui.aiBusy = true;
+      render();
+      const res = await api.ai.brief(kind);
+      ui.aiBusy = false;
+      if (res && res.ok) ui.aiMessages.push({ role: 'assistant', content: res.reply });
+      else ui.aiMessages.push({ role: 'assistant', error: true, content: (res && res.error) || 'AI 请求失败' });
+      render();
+      return;
+    }
+    if (kind === 'breakdown') {
+      ui.aiMessages.push({ role: 'user', content: '帮我拆解最紧急的那条任务' });
+      ui.aiBusy = true;
+      render();
+      const res = await api.ai.breakdown({});
+      ui.aiBusy = false;
+      if (res && res.ok) {
+        ui.aiMessages.push({
+          role: 'assistant',
+          kind: 'breakdown',
+          task: res.task,
+          items: (res.items || []).map((it) => ({ ...it, checked: true })),
+          adding: false,
+          added: 0,
+          content: '',
+        });
+      } else {
+        ui.aiMessages.push({ role: 'assistant', error: true, content: (res && res.error) || 'AI 请求失败' });
+      }
+      render();
+    }
+  }
+
+  async function sendAi() {
+    if (!state || ui.aiBusy) return;
+    const text = els.quickAdd.value.trim();
+    if (!text) {
+      els.quickAdd.focus();
+      return;
+    }
+    if (!aiReady()) {
+      els.quickAdd.value = '';
+      showToast('尚未配置 AI 助手，请先到设置里填写接口与 API Key', 'info', 3000);
+      api.openSettings('ai');
+      return;
+    }
+    els.quickAdd.value = '';
+    ui.aiStick = true;
+    ui.aiMessages.push({ role: 'user', content: text });
+    ui.aiBusy = true;
+    render();
+    const history = ui.aiMessages
+      .filter((m) => !m.error && m.kind !== 'breakdown' && typeof m.content === 'string' && m.content.trim())
+      .map((m) => ({ role: m.role, content: m.content }));
+    const res = await api.ai.chat({ messages: history });
+    ui.aiBusy = false;
+    if (res && res.ok) ui.aiMessages.push({ role: 'assistant', content: res.reply });
+    else ui.aiMessages.push({ role: 'assistant', error: true, content: (res && res.error) || 'AI 请求失败' });
+    render();
+  }
+
+  async function polishCurrentNote() {
+    if (!state || ui.noteBusy || !ui.noteId) return;
+    if (!aiReady()) {
+      showToast('尚未配置 AI 助手，请先到设置里填写接口与 API Key', 'info', 3000);
+      api.openSettings('ai');
+      return;
+    }
+    await flushNote();
+    const noteId = ui.noteId;
+    ui.noteBusy = true;
+    ui.noteStatus = 'AI 正在整理…';
+    ui.noteStatusErr = false;
+    render();
+    const res = await api.ai.polish({ noteId });
+    ui.noteBusy = false;
+    if (!res || !res.ok) {
+      ui.noteStatus = (res && res.error) || 'AI 整理失败';
+      ui.noteStatusErr = true;
+      render();
+      showToast(ui.noteStatus, 'error', 3600);
+      return;
+    }
+    const add = await api.noteAdd({ title: String(res.title || 'AI 整理').slice(0, 40), body: res.reply });
+    if (ui.noteId === noteId) {
+      ui.noteStatus = add && add.ok ? '已由 AI 整理并另存为新笔记' : 'AI 整理完成，但另存新笔记失败';
+      ui.noteStatusErr = !(add && add.ok);
+    }
+    render();
+    showToast(add && add.ok ? 'AI 已整理并另存为新笔记' : 'AI 整理结果保存失败', add && add.ok ? 'success' : 'error', 2600);
+  }
+
+  function renderSync() {
+    const provider = state.sync.provider;
+    let status = 'idle';
+    let title = '点击立即同步';
+    if (provider === 'off') {
+      status = 'off';
+      title = '多端同步未开启 · 点击去配置';
+    } else if (state.sync.status === 'syncing' || state.sync.running) {
+      status = 'syncing';
+      title = '正在同步…';
+    } else if (state.sync.status === 'error') {
+      status = 'error';
+      title = `同步失败：${state.sync.lastError || '未知错误'} · 点击重试`;
+    } else if (state.sync.status === 'ok') {
+      status = 'ok';
+      title = `已同步 ${state.sync.lastSyncAt ? fmtTime(state.sync.lastSyncAt) : ''} · 点击立即同步`.replace(/\s+/g, ' ');
+    }
+    els.btnSync.dataset.status = status;
+    els.btnSync.title = title;
+  }
+
+  function renderTabs(todayS) {
+    const tab = state.config.widget.tab;
+    const all = state.tasks.length;
+    const today = state.tasks.filter((t) => t.due && t.due <= todayS).length;
+    const important = state.tasks.filter((t) => t.priority >= 2).length;
+    els.cntAll.textContent = all ? String(all) : '';
+    els.cntToday.textContent = today ? String(today) : '';
+    els.cntImportant.textContent = important ? String(important) : '';
+    for (const b of els.tabs.querySelectorAll('.tab')) {
+      const active = b.dataset.tab === tab;
+      b.classList.toggle('active', active);
+      b.setAttribute('aria-selected', active ? 'true' : 'false');
+    }
+  }
+
+  function renderProgress(todayS) {
+    const done = state.todayDone.length;
+    const openToday = state.tasks.filter((t) => t.due && t.due <= todayS).length;
+    const total = done + openToday;
+    if (total === 0) {
+      els.progress.hidden = true;
+      return;
+    }
+    els.progress.hidden = false;
+    els.progressLabel.textContent = `今日 ${done}/${total}`;
+    const pct = Math.round((done / total) * 100);
+    els.progressBar.style.width = (done > 0 ? Math.max(8, pct) : 0) + '%';
+  }
+
+  function renderEmpty(tab) {
+    const wrap = h('div', { class: 'empty' });
+    const art = h('div', { class: 'empty-art' });
+    art.innerHTML = EMPTY_ART;
+    wrap.append(art);
+    const add = (title, sub, actions = []) => {
+      wrap.append(h('div', { class: 'empty-title' }, title));
+      if (sub) wrap.append(h('div', { class: 'empty-sub' }, sub));
+      if (actions.length) wrap.append(h('div', { class: 'empty-actions' }, ...actions));
+    };
+
+    if (tab === 'today') {
+      add('今天没有到期的待办', '切换到「全部」可以看看之后安排的事情。', [
+        btn('查看全部', 'btn-ghost', () => switchTab('all')),
+      ]);
+      return wrap;
+    }
+    if (tab === 'important') {
+      add('没有标记为重要的事', '在滴答清单里把优先级设为中或高，或者编辑本地待办设置优先级。');
+      return wrap;
+    }
+    if (state.tasks.length === 0 && state.hiddenCount > 0) {
+      add(
+        '滴答清单里的任务都被筛选隐藏了',
+        `当前「工作筛选」隐藏了 ${state.hiddenCount} 项。调整规则，只让属于工作的清单显示出来。`,
+        [btn('调整工作筛选', 'btn-primary', () => api.openSettings('filter'))],
+      );
+      return wrap;
+    }
+    const d = state.dida;
+    if (state.tasks.length === 0 && !d.connected) {
+      const actions = [
+        btn(d.needsAuth || d.hasToken ? '重新授权滴答清单' : '连接滴答清单', 'btn-primary', () => api.openSettings('dida')),
+      ];
+      if (!d.hasToken) actions.push(btn('配置同步', 'btn-ghost', () => api.openSettings('sync')));
+      add('把工作待办放到桌面上', '在下方直接添加，或连接滴答清单，让工作清单一直浮在桌面。', actions);
+      return wrap;
+    }
+    add('还没有待办', d.connected ? '在下方添加一条，或在滴答清单里新建任务，浮签会自动拉取。' : '在下方写下第一条工作待办吧。');
+    return wrap;
+  }
+
+  function renderTask(task, todayS, now) {
+    if (task.source === 'local' && ui.editingId === task.id) return renderEditor(task);
+    const meta = dueMeta(task, todayS, now);
+    const row = h('div', {
+      class: `task pri-${task.priority || 0}${ui.pending.has(task.id) ? ' pending' : ''}`,
+      dataset: { id: task.id },
+    });
+    const check = h('button', {
+      class: 'check',
+      title: '标记完成',
+      'aria-label': `标记完成：${task.title}`,
+      onclick: (e) => {
+        e.stopPropagation();
+        onToggle(task, true);
+      },
+    });
+    check.innerHTML = svg('check', 11, 3.2);
+
+    const metas = [];
+    if (meta) metas.push(h('span', { class: `meta-due ${meta.cls || ''}` }, meta.label));
+    if (task.source === 'dida' && task.listName) {
+      const dot = h('i');
+      dot.style.background = task.listColor || '#8A8F98';
+      metas.push(h('span', { class: 'meta-list', title: `滴答清单 · ${task.listName}` }, dot, task.listName));
+    }
+    if (task.repeat) {
+      const r = h('span', { class: 'meta-repeat', title: '重复任务' });
+      r.innerHTML = svg('repeat', 10, 2.2);
+      metas.push(r);
+    }
+    const tags = task.tags || [];
+    for (const tag of tags.slice(0, 3)) metas.push(h('span', { class: 'meta-tag' }, `#${tag}`));
+    if (tags.length > 3) metas.push(h('span', { class: 'meta-tag' }, `+${tags.length - 3}`));
+
+    const body = h(
+      'div',
+      { class: 'task-body' },
+      h('div', { class: 'task-title', title: task.notes || undefined }, task.title),
+      metas.length ? h('div', { class: 'task-meta' }, metas) : null,
+    );
+    row.append(check, body);
+
+    if (task.source === 'local') {
+      const editBtn = h('button', {
+        class: 'mini-btn',
+        title: '编辑',
+        'aria-label': '编辑任务',
+        onclick: (e) => {
+          e.stopPropagation();
+          startEdit(task);
+        },
+      });
+      editBtn.innerHTML = svg('pencil', 13, 2);
+      const delBtn = h('button', {
+        class: 'mini-btn danger',
+        title: '删除',
+        'aria-label': '删除任务',
+        onclick: (e) => {
+          e.stopPropagation();
+          onDelete(task);
+        },
+      });
+      delBtn.innerHTML = svg('trash', 13, 2);
+      row.append(h('div', { class: 'task-actions' }, editBtn, delBtn));
+      row.addEventListener('dblclick', () => startEdit(task));
+    }
+    return row;
+  }
+
+  function renderEditor(task) {
+    const d = ui.editDraft;
+    const title = h('input', {
+      type: 'text',
+      value: d.title,
+      placeholder: '任务内容',
+      maxlength: 200,
+      oninput: (e) => {
+        d.title = e.target.value;
+      },
+      onkeydown: (e) => {
+        if (e.isComposing || e.keyCode === 229) return;
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          saveEdit(task.id);
+        } else if (e.key === 'Escape') {
+          e.preventDefault();
+          cancelEdit();
+        }
+      },
+    });
+    const date = h('input', {
+      type: 'date',
+      value: d.due || '',
+      onchange: (e) => {
+        d.due = e.target.value;
+      },
+    });
+    const sel = h('select', {
+      onchange: (e) => {
+        d.priority = Number(e.target.value);
+      },
+    });
+    for (const [v, label] of [[0, '无优先级'], [1, '低优先级'], [2, '中优先级'], [3, '高优先级']]) {
+      const o = document.createElement('option');
+      o.value = String(v);
+      o.textContent = label;
+      if (v === d.priority) o.selected = true;
+      sel.append(o);
+    }
+    const actions = h(
+      'div',
+      { class: 'editor-actions' },
+      h('button', { class: 'btn btn-text-danger', onclick: () => onDelete(task) }, '删除'),
+      h('button', { class: 'btn btn-ghost', onclick: cancelEdit }, '取消'),
+      h('button', { class: 'btn btn-primary', onclick: () => saveEdit(task.id) }, '保存'),
+    );
+    return h('div', { class: 'editor' }, title, h('div', { class: 'editor-row' }, date, sel), actions);
+  }
+
+  function renderDoneSection() {
+    const items = state.todayDone || [];
+    if (!items.length) return null;
+    const sec = h('div', { class: `done-section${ui.doneExpanded ? ' open' : ''}` });
+    const chev = h('span', { class: 'chev' });
+    chev.innerHTML = svg('chevronDown', 13, 2.2);
+    const head = h(
+      'button',
+      {
+        class: 'done-head',
+        onclick: () => {
+          ui.doneExpanded = !ui.doneExpanded;
+          render();
+        },
+      },
+      h('span', { class: 'done-dot' }),
+      h('span', {}, `今日已完成 ${items.length} 项`),
+      chev,
+    );
+    sec.append(head);
+    if (ui.doneExpanded) {
+      for (const item of items) {
+        const chk = h('span', { class: 'done-check' });
+        chk.innerHTML = svg('check', 9, 3.4);
+        const title = h('span', { class: 'done-title', title: item.title }, item.title);
+        const row = h('div', { class: 'done-item' }, chk, title);
+        if (item.source === 'dida') {
+          row.append(h('span', { class: 'done-src', title: '已完成并同步到滴答清单' }, item.listName || '滴答清单'));
+        } else if (item.canUndo) {
+          row.append(
+            h(
+              'button',
+              {
+                class: 'undo-btn',
+                onclick: () => onToggle({ id: item.id, source: 'local' }, false),
+              },
+              '撤销',
+            ),
+          );
+        }
+        sec.append(row);
+      }
+    }
+    return sec;
+  }
+
+  function fnBtn(label, onclick, cls = '') {
+    return h('button', { class: `fn-btn ${cls}`.trim(), onclick }, label);
+  }
+
+  function renderFootnote() {
+    els.footnote.textContent = '';
+    const d = state.dida;
+    if ((d.needsAuth || (d.hasToken && !d.connected)) && state.tasks.length > 0) {
+      els.footnote.append(
+        h('span', { class: 'fn-dot danger' }),
+        h('span', { class: 'fn-text' }, '滴答清单授权已失效'),
+        fnBtn('重新授权', () => api.openSettings('dida'), 'danger'),
+      );
+      return;
+    }
+    if (d.lastError && d.hasToken && d.connected) {
+      els.footnote.append(
+        h('span', { class: 'fn-dot danger' }),
+        h('span', { class: 'fn-text', title: d.lastError }, `滴答清单刷新失败：${d.lastError}`),
+        fnBtn('重试', () => refreshDida(), 'danger'),
+      );
+      return;
+    }
+    if (state.hiddenCount > 0) {
+      els.footnote.append(
+        h('span', { class: 'fn-text' }, `已按工作筛选隐藏 ${state.hiddenCount} 项`),
+        fnBtn('查看筛选', () => api.openSettings('filter')),
+      );
+    }
+  }
+
+  function renderPill(todayS, now) {
+    const open = state.tasks.length;
+    els.pillText.textContent = '';
+    els.pillText.classList.toggle('muted', open === 0);
+    if (open === 0) {
+      els.pillText.textContent = '暂无待办';
+      return;
+    }
+    const overdue = state.tasks.some((t) => isOverdue(t, todayS, now));
+    els.pillText.append(
+      h('span', { class: `pill-flag${overdue ? ' danger' : ''}` }),
+      h('span', {}, `${open} 项待办`),
+    );
+  }
+
+  // ---------------------------------------------------------------------
+  // Actions
+  // ---------------------------------------------------------------------
+  async function switchTab(tab) {
+    if (!state || state.config.widget.tab === tab) return;
+    ui.resetScroll = true;
+    const res = await api.widgetSetTab(tab);
+    if (!res.ok) showToast(res.error || '切换失败', 'error');
+  }
+
+  async function refreshDida() {
+    const res = await api.dida.syncNow();
+    if (!res.ok) showToast(res.error || '刷新失败', 'error', 3800);
+    else if (res.toast) showToast(res.toast, res.skipped ? 'info' : 'success', 3000);
+  }
+
+  async function onSyncClick() {
+    if (!state) return;
+    if (state.sync.provider === 'off') {
+      api.openSettings('sync');
+      return;
+    }
+    const res = await api.sync.now();
+    if (!res.ok) {
+      showToast(res.error || '同步失败', 'error', 4200);
+      return;
+    }
+    if (res.toast) showToast(res.toast, 'success', 2600);
+  }
+
+  async function onToggle(task, done) {
+    if (ui.pending.has(task.id)) return;
+    if (task.source === 'dida') {
+      ui.pending.add(task.id);
+      const row = els.list.querySelector(`.task[data-id="${CSS.escape(task.id)}"]`);
+      if (row) row.classList.add('pending');
+      const res = await api.taskToggle(task.id, true);
+      ui.pending.delete(task.id);
+      if (!res.ok) {
+        showToast(res.error || '操作失败，任务未完成', 'error', 4200);
+        render();
+      } else if (res.toast) {
+        showToast(res.toast, 'success', 2600);
+      }
+      return;
+    }
+    const res = await api.taskToggle(task.id, done);
+    if (!res.ok) showToast(res.error || '操作失败', 'error', 3200);
+  }
+
+  async function onDelete(task) {
+    const res = await api.taskDelete(task.id);
+    if (!res.ok) {
+      showToast(res.error || '删除失败', 'error', 3200);
+      return;
+    }
+    if (ui.editingId === task.id) {
+      ui.editingId = null;
+      ui.editDraft = null;
+    }
+    showToast('已删除', 'info', 1500);
+    render();
+  }
+
+  function startEdit(task) {
+    if (ui.editingId === task.id) return;
+    ui.editingId = task.id;
+    ui.editDraft = { title: task.title, due: task.due || '', priority: task.priority || 0 };
+    render();
+  }
+
+  function cancelEdit() {
+    ui.editingId = null;
+    ui.editDraft = null;
+    render();
+  }
+
+  async function saveEdit(id) {
+    const d = ui.editDraft;
+    if (!d) return;
+    const title = d.title.replace(/\s+/g, ' ').trim();
+    if (!title) {
+      showToast('任务内容不能为空', 'error', 2000);
+      return;
+    }
+    const res = await api.taskUpdate(id, { title, due: d.due || null, priority: d.priority });
+    if (!res.ok) {
+      showToast(res.error || '保存失败', 'error', 3000);
+      return;
+    }
+    ui.editingId = null;
+    ui.editDraft = null;
+    render();
+  }
+
+  // ---------------------------------------------------------------------
+  // Notes actions
+  // ---------------------------------------------------------------------
+  async function setView(view) {
+    if (!state) return;
+    const next = view === 'notes' ? 'notes' : 'tasks';
+    if (ui.view === next) return;
+    if (ui.view === 'notes') await flushNote();
+    ui.view = next;
+    ui.resetScroll = true;
+    ui.doneExpanded = false;
+    render();
+  }
+
+  function applyEditorFields(n) {
+    els.neTitle.value = n.title || '';
+    els.neBody.value = n.body || '';
+    els.neStatus.textContent = ui.noteStatus || '';
+    els.neStatus.className = `ne-status${ui.noteStatusErr ? ' err' : ''}`;
+    els.nePin.classList.toggle('on', !!n.pinned);
+    els.nePin.title = n.pinned ? '取消置顶' : '置顶这篇笔记';
+  }
+
+  function openNote(id) {
+    const n = ((state && state.notes) || []).find((x) => x.id === id);
+    if (!n) return;
+    ui.noteId = id;
+    ui.noteDraft = { title: n.title || '', body: n.body || '' };
+    ui.noteDirty = false;
+    ui.noteStatus = '已保存';
+    ui.noteStatusErr = false;
+    document.body.classList.add('editing-note');
+    els.noteEditor.hidden = false;
+    els.list.hidden = true;
+    els.notesBar.hidden = false;
+    applyEditorFields(n);
+    setTimeout(() => {
+      try {
+        const len = els.neBody.value.length;
+        els.neBody.focus();
+        els.neBody.setSelectionRange(len, len);
+      } catch {
+        /* ignore */
+      }
+    }, 30);
+  }
+
+  async function saveNoteDraft() {
+    if (!ui.noteId || !ui.noteDraft || !ui.noteDirty) return true;
+    const id = ui.noteId;
+    const draft = { title: ui.noteDraft.title, body: ui.noteDraft.body };
+    ui.noteDirty = false;
+    ui.noteSaving = api
+      .noteUpdate(id, draft)
+      .then((res) => {
+        if (ui.noteId !== id) return true;
+        if (!res || !res.ok) {
+          ui.noteDirty = true;
+          ui.noteStatus = (res && res.error) || '保存失败，请稍后重试';
+          ui.noteStatusErr = true;
+          render();
+          return false;
+        }
+        ui.noteStatusErr = false;
+        ui.noteStatus = `已保存 ${fmtTime(Date.now())}`;
+        render();
+        return true;
+      })
+      .catch(() => {
+        if (ui.noteId === id) {
+          ui.noteDirty = true;
+          ui.noteStatus = '保存失败，请稍后重试';
+          ui.noteStatusErr = true;
+          render();
+        }
+        return false;
+      })
+      .finally(() => {
+        ui.noteSaving = null;
+      });
+    return ui.noteSaving;
+  }
+
+  function onNoteInput() {
+    if (!ui.noteId || !ui.noteDraft) return;
+    ui.noteDraft.title = els.neTitle.value;
+    ui.noteDraft.body = els.neBody.value;
+    ui.noteDirty = true;
+    ui.noteStatus = '正在保存…';
+    ui.noteStatusErr = false;
+    els.neStatus.textContent = ui.noteStatus;
+    els.neStatus.className = 'ne-status';
+    if (ui.noteTimer) clearTimeout(ui.noteTimer);
+    ui.noteTimer = setTimeout(() => {
+      ui.noteTimer = null;
+      saveNoteDraft();
+    }, 600);
+  }
+
+  async function flushNote() {
+    if (ui.noteTimer) {
+      clearTimeout(ui.noteTimer);
+      ui.noteTimer = null;
+    }
+    if (ui.noteSaving) await ui.noteSaving;
+    if (ui.noteDirty) await saveNoteDraft();
+  }
+
+  async function closeNoteEditor(immediate = false) {
+    if (!immediate) await flushNote();
+    if (ui.noteTimer) {
+      clearTimeout(ui.noteTimer);
+      ui.noteTimer = null;
+    }
+    ui.noteId = null;
+    ui.noteDraft = null;
+    ui.noteDirty = false;
+    ui.noteStatus = '';
+    ui.noteStatusErr = false;
+    ui.resetScroll = true;
+    render();
+  }
+
+  async function toggleNotePin(n) {
+    const res = await api.noteUpdate(n.id, { pinned: !n.pinned });
+    if (!res || !res.ok) showToast((res && res.error) || '操作失败', 'error', 2600);
+  }
+
+  async function deleteNote(n) {
+    const title = n.title || deriveTitle(n.body);
+    if (!window.confirm(`删除笔记「${title}」？`)) return;
+    const res = await api.noteDelete(n.id);
+    if (!res || !res.ok) {
+      showToast((res && res.error) || '删除失败', 'error', 2600);
+      return;
+    }
+    if (ui.noteId === n.id) {
+      if (ui.noteTimer) {
+        clearTimeout(ui.noteTimer);
+        ui.noteTimer = null;
+      }
+      ui.noteId = null;
+      ui.noteDraft = null;
+      ui.noteDirty = false;
+      ui.noteStatus = '';
+    }
+    showToast('已删除笔记', 'info', 1600);
+    render();
+  }
+
+  async function submitNote() {
+    const raw = els.quickAdd.value.replace(/^\s+|\s+$/g, '');
+    if (!raw) {
+      els.quickAdd.focus();
+      return;
+    }
+    ui.adding = true;
+    const res = await api.noteAdd({ title: '', body: raw });
+    ui.adding = false;
+    if (!res || !res.ok) {
+      showToast((res && res.error) || '添加失败', 'error', 2800);
+      return;
+    }
+    els.quickAdd.value = '';
+    // 等主进程把新状态推过来，然后直接打开刚创建的笔记继续写
+    try {
+      const st = await api.getState();
+      if (st && st.ok) state = st.state;
+    } catch {
+      /* ignore */
+    }
+    if (((state && state.notes) || []).some((n) => n.id === res.id)) openNote(res.id);
+    else render();
+  }
+
+  // ---------------------------------------------------------------------
+  // Quick add + due picker
+  // ---------------------------------------------------------------------
+  function updateDueUI() {
+    const due = ui.due;
+    els.btnDue.classList.toggle('active', !!due);
+    els.btnDueClear.hidden = !due;
+    els.duePicker.value = due || '';
+    if (!due) {
+      els.dueLabel.textContent = '日期';
+      return;
+    }
+    const diff = dayDiff(due, todayStr());
+    let label;
+    if (diff === 0) label = '今天';
+    else if (diff === 1) label = '明天';
+    else if (diff === 2) label = '后天';
+    else if (diff < 0) label = '已过期';
+    else {
+      const d = parseYmd(due);
+      label = `${d.getMonth() + 1}月${d.getDate()}日`;
+    }
+    els.dueLabel.textContent = label;
+  }
+
+  async function submitAdd() {
+    if (!state || ui.adding) return;
+    if (ui.view === 'notes') return submitNote();
+    if (ui.view === 'ai') return sendAi();
+    let text = els.quickAdd.value.replace(/\s+/g, ' ').trim();
+    if (!text) {
+      els.quickAdd.focus();
+      return;
+    }
+    let due = ui.due;
+    const m = text.match(/^(今天|明天|后天|大后天|下下周[一二三四五六日天]|下周[一二三四五六日天]|周[一二三四五六日天]|星期[一二三四五六日天])[\s,，]+(.+)$/);
+    if (m) {
+      const parsed = parseNaturalDate(m[1]);
+      if (parsed) {
+        if (!due) due = parsed;
+        text = m[2].trim();
+      }
+    }
+    if (!text) {
+      els.quickAdd.focus();
+      return;
+    }
+    ui.adding = true;
+    const res = await api.taskAdd({ title: text, due: due || null });
+    ui.adding = false;
+    if (!res.ok) {
+      showToast(res.error || '添加失败', 'error', 2800);
+      return;
+    }
+    els.quickAdd.value = '';
+    ui.due = null;
+    updateDueUI();
+    els.quickAdd.focus();
+  }
+
+  // ---------------------------------------------------------------------
+  // Window interactions: pill drag, resize grip
+  // ---------------------------------------------------------------------
+  function bindPill() {
+    els.pill.addEventListener('mousedown', (e) => {
+      if (e.button !== 0) return;
+      if (e.target.closest('#btnExpand')) return;
+      e.preventDefault();
+      const startX = e.screenX;
+      const startY = e.screenY;
+      let moved = false;
+      let raf = 0;
+      let lastDx = 0;
+      let lastDy = 0;
+      let finished = false;
+      api.widgetDragStart();
+      const onMove = (ev) => {
+        const dx = ev.screenX - startX;
+        const dy = ev.screenY - startY;
+        if (!moved && Math.hypot(dx, dy) > 4) moved = true;
+        if (moved) {
+          lastDx = dx;
+          lastDy = dy;
+          if (!raf) {
+            raf = requestAnimationFrame(() => {
+              raf = 0;
+              api.widgetDragTo(lastDx, lastDy);
+            });
+          }
+        }
+      };
+      const onUp = async (ev) => {
+        if (ev && ev.button !== undefined && ev.button !== 0) return;
+        if (finished) return;
+        finished = true;
+        window.removeEventListener('mousemove', onMove);
+        window.removeEventListener('mouseup', onUp);
+        if (raf) cancelAnimationFrame(raf);
+        if (moved) {
+          await api.widgetDragTo(lastDx, lastDy);
+          await api.widgetDragEnd();
+        } else {
+          await api.widgetDragEnd();
+          if (state && state.config.widget.collapsed) api.widgetCollapse(false);
+        }
+      };
+      window.addEventListener('mousemove', onMove);
+      window.addEventListener('mouseup', onUp);
+    });
+  }
+
+  function bindGrip() {
+    els.grip.addEventListener('mousedown', (e) => {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const startX = e.screenX;
+      const startY = e.screenY;
+      let raf = 0;
+      let lastW = 0;
+      let lastH = 0;
+      let finished = false;
+      api.widgetResizeStart();
+      const onMove = (ev) => {
+        lastW = ev.screenX - startX;
+        lastH = ev.screenY - startY;
+        if (!raf) {
+          raf = requestAnimationFrame(() => {
+            raf = 0;
+            api.widgetResizeTo(lastW, lastH);
+          });
+        }
+      };
+      const onUp = async () => {
+        if (finished) return;
+        finished = true;
+        window.removeEventListener('mousemove', onMove);
+        window.removeEventListener('mouseup', onUp);
+        if (raf) cancelAnimationFrame(raf);
+        await api.widgetResizeTo(lastW, lastH);
+        await api.widgetResizeEnd();
+      };
+      window.addEventListener('mousemove', onMove);
+      window.addEventListener('mouseup', onUp);
+    });
+  }
+
+  // ---------------------------------------------------------------------
+  // Boot
+  // ---------------------------------------------------------------------
+  function bindEvents() {
+    els.syncIco.innerHTML = svg('sync', 15.5, 2.05);
+    els.btnSettings.innerHTML = svg('gear', 15.5, 1.85);
+    els.btnCollapse.innerHTML = svg('minus', 15.5, 2.1);
+    els.btnClose.innerHTML = svg('x', 15, 2.1);
+    els.btnAdd.innerHTML = svg('plus', 15, 2.4);
+    els.dueIco.innerHTML = svg('calendar', 13, 1.9);
+    els.nePin.innerHTML = svg('pin', 14.5, 2);
+    els.neDelete.innerHTML = svg('trash', 14.5, 2);
+
+    els.modeSeg.addEventListener('click', (e) => {
+      const b = e.target.closest('.mode-btn');
+      if (b && b.dataset.mode) setView(b.dataset.mode);
+    });
+    els.neBack.addEventListener('click', () => closeNoteEditor());
+    els.nePin.addEventListener('click', () => {
+      const n = ((state && state.notes) || []).find((x) => x.id === ui.noteId);
+      if (n) toggleNotePin(n);
+    });
+    els.neDelete.addEventListener('click', () => {
+      const n = ((state && state.notes) || []).find((x) => x.id === ui.noteId);
+      if (n) deleteNote(n);
+    });
+    els.neTitle.addEventListener('input', onNoteInput);
+    els.neBody.addEventListener('input', onNoteInput);
+    els.nePolish.addEventListener('click', () => polishCurrentNote());
+    els.list.addEventListener('scroll', () => {
+      if (ui.view !== 'ai') return;
+      const el = els.list;
+      ui.aiStick = el.scrollHeight - el.scrollTop - el.clientHeight < 48;
+    });
+    els.noteEditor.addEventListener('keydown', (e) => {
+      if (e.isComposing || e.keyCode === 229) return;
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        closeNoteEditor();
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        flushNote();
+      }
+    });
+
+    els.btnSettings.addEventListener('click', () => api.openSettings('general'));
+    els.btnCollapse.addEventListener('click', () => api.widgetCollapse(true));
+    els.btnClose.addEventListener('click', () => api.widgetHide());
+    els.btnSync.addEventListener('click', onSyncClick);
+    els.btnExpand.addEventListener('click', (e) => {
+      e.stopPropagation();
+      api.widgetCollapse(false);
+    });
+
+    els.tabs.addEventListener('click', (e) => {
+      const b = e.target.closest('.tab');
+      if (b && b.dataset.tab) switchTab(b.dataset.tab);
+    });
+
+    els.quickAdd.addEventListener('keydown', (e) => {
+      if (e.isComposing || e.keyCode === 229) return;
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        submitAdd();
+      }
+    });
+    els.btnAdd.addEventListener('click', submitAdd);
+    els.btnDue.addEventListener('click', () => {
+      const p = els.duePicker;
+      try {
+        if (typeof p.showPicker === 'function') p.showPicker();
+        else p.click();
+      } catch {
+        try {
+          p.focus();
+          p.click();
+        } catch {
+          /* ignore */
+        }
+      }
+    });
+    els.duePicker.addEventListener('change', () => {
+      ui.due = els.duePicker.value || null;
+      updateDueUI();
+      els.quickAdd.focus();
+    });
+    els.btnDueClear.addEventListener('click', () => {
+      ui.due = null;
+      updateDueUI();
+      els.quickAdd.focus();
+    });
+
+    bindPill();
+    bindGrip();
+
+    window.addEventListener('focus', () => {
+      if (state && !ui.editingId && !ui.noteDirty) render();
+    });
+    // Refresh relative dates across midnight.
+    setInterval(() => {
+      if (state && !ui.editingId && !document.hidden) render();
+    }, 60000);
+  }
+
+  async function init() {
+    bindEvents();
+    updateDueUI();
+    api.onState((s) => {
+      state = s;
+      render();
+    });
+    api.onToast((t) => {
+      if (t && t.message) showToast(t.message, t.type || 'info', t.duration || 2800);
+    });
+    const res = await api.getState();
+    if (res && res.ok && res.state) {
+      state = res.state;
+      render();
+    }
+    // First-run: focus quick add after a short delay so the caret is ready.
+    setTimeout(() => {
+      if (state && !state.config.widget.collapsed && ui.view === 'tasks' && !state.tasks.length) els.quickAdd.focus();
+    }, 350);
+  }
+
+  init();
+})();

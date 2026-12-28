@@ -1,0 +1,650 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="utf-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; script-src 'self'" />
+  <title>浮签 · 设置</title>
+  <link rel="stylesheet" href="settings.css" />
+</head>
+<body>
+  <div class="app">
+    <aside class="side">
+      <div class="side-brand">
+        <span class="brand-logo" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
+        </span>
+        <span class="brand-text"><b>浮签</b><span>FLOATDO</span></span>
+      </div>
+      <nav class="nav" id="nav" aria-label="设置分类">
+        <button class="nav-item" data-tab="general">
+          <span class="nav-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M2 14h4M10 8h4M18 16h4"/></svg></span>
+          <span>常规</span>
+        </button>
+        <button class="nav-item" data-tab="dida">
+          <span class="nav-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m3 17 2 2 4-4"/><path d="m3 7 2 2 4-4"/><path d="M13 6h8M13 12h8M13 18h8"/></svg></span>
+          <span>滴答清单</span>
+          <span class="nav-dot" id="navDotDida" hidden></span>
+        </button>
+        <button class="nav-item" data-tab="filter">
+          <span class="nav-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M22 3H2l8 9.46V19l4 2v-8.54L22 3z"/></svg></span>
+          <span>工作筛选</span>
+        </button>
+        <button class="nav-item" data-tab="sync">
+          <span class="nav-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></svg></span>
+          <span>多端同步</span>
+          <span class="nav-dot" id="navDotSync" hidden></span>
+        </button>
+        <button class="nav-item" data-tab="ai">
+          <span class="nav-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3Z"/><path d="M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9L19 15Z"/></svg></span>
+          <span>AI 助手</span>
+          <span class="nav-dot" id="navDotAi" hidden></span>
+        </button>
+        <button class="nav-item" data-tab="data">
+          <span class="nav-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/><path d="M3 12c0 1.66 4 3 9 3s9-1.34 9-3"/></svg></span>
+          <span>数据</span>
+        </button>
+      </nav>
+      <div class="side-foot">数据优先存在本机<br />密钥用系统加密保存</div>
+    </aside>
+
+    <section class="main">
+      <header class="topbar">
+        <h1 id="pageTitle">常规</h1>
+        <div class="subtitle" id="pageSubtitle"></div>
+      </header>
+
+      <div class="content" id="content">
+        <!-- ============================ 常规 ============================ -->
+        <section class="page" data-page="general" hidden>
+          <div class="card">
+            <h2 class="card-title">外观</h2>
+            <div class="row">
+              <div class="row-main">
+                <div class="row-label">主题</div>
+                <div class="row-hint">悬浮窗和设置页会一起切换</div>
+              </div>
+              <div class="row-ctl">
+                <div class="theme-opts" role="radiogroup" aria-label="主题">
+                  <button class="theme-opt" data-theme-set="light" role="radio">
+                    <span class="theme-prev light"><span class="tp-card"><span class="tp-dot"></span><span class="tp-line"></span><span class="tp-line short"></span></span></span>
+                    <span class="theme-name">浅色 · 暖纸</span>
+                  </button>
+                  <button class="theme-opt" data-theme-set="dark" role="radio">
+                    <span class="theme-prev dark"><span class="tp-card"><span class="tp-dot"></span><span class="tp-line"></span><span class="tp-line short"></span></span></span>
+                    <span class="theme-name">深色 · 夜墨</span>
+                  </button>
+                  <button class="theme-opt" data-theme-set="system" role="radio">
+                    <span class="theme-prev auto"><span class="tp-card"><span class="tp-dot"></span><span class="tp-line"></span><span class="tp-line short"></span></span></span>
+                    <span class="theme-name">跟随系统</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+            <div class="row">
+              <div class="row-main">
+                <div class="row-label">不透明度</div>
+                <div class="row-hint">调低一点可以更“隐身”，最低 45%</div>
+              </div>
+              <div class="row-ctl slider-ctl">
+                <input class="range" type="range" id="opacityRange" min="45" max="100" step="1" aria-label="不透明度" />
+                <span class="range-val" id="opacityVal">100%</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <h2 class="card-title">悬浮窗</h2>
+            <div class="row">
+              <div class="row-main">
+                <div class="row-label">始终置顶</div>
+                <div class="row-hint">浮在所有普通窗口上面；关掉后可能被其他窗口盖住</div>
+              </div>
+              <div class="row-ctl"><label class="switch"><input type="checkbox" id="tgTop" /><span class="track"></span></label></div>
+            </div>
+            <div class="row">
+              <div class="row-main">
+                <div class="row-label">全局快捷键</div>
+                <div class="row-hint">在任何程序里按一下显示或隐藏浮窗。格式如 <span class="mono">CommandOrControl+Alt+T</span>、<span class="mono">Alt+Shift+Space</span></div>
+                <div class="input-row shortcut-row">
+                  <input class="input mono" id="shortcutInput" maxlength="60" placeholder="CommandOrControl+Alt+T" spellcheck="false" autocomplete="off" />
+                  <button class="btn btn-ghost" id="btnSaveShortcut">保存</button>
+                </div>
+                <div class="field-hint" id="shortcutStatus" style="margin-top:6px"></div>
+              </div>
+              <div class="row-ctl"><label class="switch"><input type="checkbox" id="tgShortcut" /><span class="track"></span></label></div>
+            </div>
+            <div class="row">
+              <div class="row-main">
+                <div class="row-label">到期提醒</div>
+                <div class="row-hint">滴答清单里带具体时刻的任务，到点前 10 分钟弹一次系统通知；被筛选隐藏的任务不会打扰你</div>
+              </div>
+              <div class="row-ctl"><label class="switch"><input type="checkbox" id="tgReminders" /><span class="track"></span></label></div>
+            </div>
+            <div class="row">
+              <div class="row-main">
+                <div class="row-label">开机自动启动</div>
+                <div class="row-hint">登录 Windows 后自动运行浮签，静默待在托盘和桌面上</div>
+              </div>
+              <div class="row-ctl"><label class="switch"><input type="checkbox" id="tgAutoLaunch" /><span class="track"></span></label></div>
+            </div>
+          </div>
+
+          <div class="card">
+            <h2 class="card-title">用起来更顺手</h2>
+            <ul class="tips">
+              <li>拖动浮窗标题栏可以移动位置；拖动右下角的小三角可以调整大小，位置和尺寸会被记住。</li>
+              <li>点标题栏的「−」把浮窗收成一条计数条，只占一点点桌面；再点一下即展开。</li>
+              <li>点「×」只是隐藏到系统托盘，程序还在后台同步；要完全退出请右键托盘图标。</li>
+              <li>在底部输入框开头写「今天 / 明天 / 周五 / 下周一」，会自动设好截止日期；旁边的日历按钮也可以选日期。</li>
+              <li>浮窗里每条本地待办，鼠标移上去双击即可编辑标题、日期和优先级。</li>
+            </ul>
+          </div>
+        </section>
+
+        <!-- ============================ 滴答清单 ============================ -->
+        <section class="page" data-page="dida" hidden>
+          <div class="card">
+            <div class="status-card">
+              <span class="status-dot" id="didaDot"></span>
+              <div class="row-main">
+                <div class="status-title" id="didaStatusTitle">未连接</div>
+                <div class="status-sub" id="didaStatusSub"></div>
+              </div>
+            </div>
+            <div class="btn-row in-card">
+              <button class="btn btn-primary" id="btnDidaRefresh">立即刷新</button>
+              <button class="btn btn-ghost" id="btnDidaReauth" hidden>重新授权</button>
+              <button class="btn btn-danger" id="btnDidaDisconnect" hidden>断开连接</button>
+            </div>
+          </div>
+
+          <div class="banner info" id="didaAuthBanner" hidden>
+            <div class="row-main">
+              <strong class="banner-title">请在浏览器中完成滴答清单授权</strong>
+              <div>授权页面已打开，登录并点「同意」后会自动回到浮签（等待最长 5 分钟）。如果浏览器没有弹出，可以复制或重新打开授权链接。</div>
+              <div class="btn-row" style="margin-top:8px">
+                <button class="btn btn-ghost btn-sm" id="btnDidaCopyUrl">复制授权链接</button>
+                <button class="btn btn-ghost btn-sm" id="btnDidaOpenUrl">重新打开授权页</button>
+                <button class="btn btn-danger btn-sm" id="btnDidaCancelAuth">取消授权</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <h2 class="card-title">应用凭据</h2>
+            <p class="card-desc">滴答清单的开放接口需要你自己注册一个免费应用，拿到 Client ID 和 Client Secret（只需做一次，约 3 分钟）。凭据只保存在这台电脑上。</p>
+            <div class="field">
+              <div class="field-label">账号版本</div>
+              <div class="seg" id="didaRegionSeg" role="radiogroup" aria-label="账号版本">
+                <button data-value="cn" role="radio">滴答清单（国内版）</button>
+                <button data-value="intl" role="radio">TickTick（国际版）</button>
+              </div>
+              <div class="field-hint">用手机号 / 微信登录的滴答清单选「国内版」；在 ticktick.com 注册的选「国际版」。两边的数据不互通，切换后需要重新授权。</div>
+            </div>
+            <div class="field">
+              <label class="field-label" for="didaClientId">Client ID</label>
+              <input class="input mono" id="didaClientId" placeholder="在开发者中心创建应用后获得" autocomplete="off" spellcheck="false" />
+            </div>
+            <div class="field">
+              <label class="field-label" for="didaClientSecret">Client Secret</label>
+              <input class="input mono" id="didaClientSecret" type="password" placeholder="在开发者中心创建应用后获得" autocomplete="off" spellcheck="false" />
+              <div class="field-hint" id="didaSecretHint"></div>
+            </div>
+            <div class="field">
+              <label class="field-label" for="didaRedirect">回调地址（Redirect URL）</label>
+              <div class="input-row">
+                <input class="input mono" id="didaRedirect" readonly />
+                <button class="btn btn-ghost" id="btnCopyDidaRedirect">复制</button>
+              </div>
+              <div class="field-hint">要和开发者后台里填的 Redirect URL 完全一致（包括端口和路径）。</div>
+            </div>
+            <div class="btn-row">
+              <button class="btn btn-primary" id="btnDidaSaveAuth">保存并授权</button>
+              <button class="btn btn-ghost" id="btnDidaSave">仅保存</button>
+            </div>
+
+            <details class="fold" id="didaHelp">
+              <summary>怎么获取 Client ID 和 Secret？（3 分钟）</summary>
+              <ol class="steps">
+                <li>打开滴答清单开发者中心：<span class="mono" id="didaDevUrl"></span>，用你的滴答清单账号登录。</li>
+                <li>进入「Manage Apps / 应用管理」，新建一个应用（Create App），名称随意，比如 <b>FloatDo</b>。</li>
+                <li>应用的 <b>Redirect URL</b> 填：<span class="mono" id="didaRedirectEcho"></span></li>
+                <li>创建后复制 <b>Client ID</b> 和 <b>Client Secret</b>，粘贴到上面，点「保存并授权」。</li>
+                <li>浏览器会打开滴答清单授权页，登录并同意授权；看到「授权成功」后回到浮签，任务会自动拉取。</li>
+              </ol>
+              <div class="field-hint" style="margin-top:10px">官方访问令牌有效期约 180 天；到期或失效时浮签会提示你重新授权。授权只用于读取任务和把你在浮窗里勾选的任务标记完成，不会删除或修改其他内容。</div>
+            </details>
+
+            <details class="fold" id="didaPasteFold">
+              <summary>自动回调没成功？手动粘贴回调地址</summary>
+              <div class="field-hint" style="margin-top:8px">如果授权完成后浏览器停在「无法访问此页面」，把地址栏里的完整链接（形如 <span class="mono">http://127.0.0.1:53682/callback?code=…</span>）复制下来粘贴到这里；也可以只粘贴其中的 code。</div>
+              <div class="input-row" style="margin-top:8px">
+                <input class="input mono" id="didaPasteInput" placeholder="粘贴完整回调链接，或只粘贴 code" spellcheck="false" autocomplete="off" />
+                <button class="btn btn-ghost" id="btnDidaPasteSubmit">提交</button>
+              </div>
+            </details>
+          </div>
+
+          <div class="card">
+            <h2 class="card-title">拉取设置</h2>
+            <div class="row">
+              <div class="row-main">
+                <div class="row-label">自动刷新间隔</div>
+                <div class="row-hint">在滴答清单里新增或改了任务，浮窗最迟在这个时间之后更新。也可以随时点浮窗标题栏的同步图标手动刷新。</div>
+              </div>
+              <div class="row-ctl">
+                <select class="input select-short" id="didaRefreshSel" aria-label="自动刷新间隔">
+                  <option value="5">每 5 分钟</option>
+                  <option value="10">每 10 分钟</option>
+                  <option value="15">每 15 分钟</option>
+                  <option value="30">每 30 分钟</option>
+                  <option value="60">每 60 分钟</option>
+                </select>
+              </div>
+            </div>
+            <div class="row">
+              <div class="row-main">
+                <div class="row-label">在浮窗里完成任务</div>
+                <div class="row-hint">勾选滴答清单的任务时，浮签会调用滴答清单接口把它标记为已完成。改标题、删除、改清单请回滴答清单操作；浮窗里的本地待办不受影响，可以随意编辑。</div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ============================ 工作筛选 ============================ -->
+        <section class="page" data-page="filter" hidden>
+          <div class="banner info">
+            <div>这里只过滤<strong>从滴答清单拉取的任务</strong>。在浮窗里直接添加的工作待办始终显示。规则改动后立即生效，浮窗会马上更新。</div>
+          </div>
+
+          <div class="card">
+            <h2 class="card-title">按清单过滤</h2>
+            <p class="card-desc" id="filterProjectDesc"></p>
+            <div class="field">
+              <div class="seg" id="filterModeSeg" role="radiogroup" aria-label="清单过滤方式">
+                <button data-value="exclude" role="radio">隐藏勾选的清单</button>
+                <button data-value="include" role="radio">只显示勾选的清单</button>
+              </div>
+            </div>
+            <div class="list-chips" id="filterProjects"></div>
+            <div class="field-hint" id="filterProjectsHint" style="margin-top:10px"></div>
+          </div>
+
+          <div class="card">
+            <h2 class="card-title">按关键词过滤</h2>
+            <div class="field">
+              <label class="field-label" for="inputExcludeKeywords">排除关键词 <span class="field-hint">标题、备注或标签里包含这个词，就隐藏</span></label>
+              <div class="chips" id="chipsExcludeKeywords"></div>
+              <input class="input chip-input" id="inputExcludeKeywords" data-key="excludeKeywords" placeholder="输入后按回车添加，如：买菜、健身、快递" autocomplete="off" />
+            </div>
+            <div class="field">
+              <label class="field-label" for="inputIncludeKeywords">包含关键词 <span class="field-hint">填了以后，只显示包含其中任意一个词的任务；留空表示不限制</span></label>
+              <div class="chips" id="chipsIncludeKeywords"></div>
+              <input class="input chip-input" id="inputIncludeKeywords" data-key="includeKeywords" placeholder="如：项目、客户、汇报" autocomplete="off" />
+            </div>
+          </div>
+
+          <div class="card">
+            <h2 class="card-title">按标签过滤</h2>
+            <div class="field">
+              <label class="field-label" for="inputExcludeTags">排除标签 <span class="field-hint">带这些标签的任务不显示</span></label>
+              <div class="chips" id="chipsExcludeTags"></div>
+              <input class="input chip-input" id="inputExcludeTags" data-key="excludeTags" placeholder="不用写 #，如：生活、家庭（回车添加）" autocomplete="off" />
+            </div>
+            <div class="field">
+              <label class="field-label" for="inputIncludeTags">包含标签 <span class="field-hint">填了以后，任务必须带其中至少一个标签；适合用 #工作 标签区分</span></label>
+              <div class="chips" id="chipsIncludeTags"></div>
+              <input class="input chip-input" id="inputIncludeTags" data-key="includeTags" placeholder="如：工作、deep-work（回车添加）" autocomplete="off" />
+            </div>
+            <div class="row" style="margin-top:12px">
+              <div class="row-main">
+                <div class="row-label">隐藏没有截止日期的任务</div>
+                <div class="row-hint">适合过滤掉收集箱里随手记、还没排期的念头</div>
+              </div>
+              <div class="row-ctl"><label class="switch"><input type="checkbox" id="tgHideUndated" /><span class="track"></span></label></div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="preview-head">
+              <h2 class="card-title">实时预览</h2>
+              <span class="sum-pill ok" id="pvVisible">显示 0 项</span>
+              <span class="sum-pill off" id="pvHidden">隐藏 0 项</span>
+              <span class="field-hint" id="pvTotal"></span>
+            </div>
+            <div class="preview-list" id="previewList"></div>
+            <div class="btn-row">
+              <button class="btn btn-ghost btn-sm" id="btnResetFilter">恢复默认筛选</button>
+              <span class="field-hint">恢复为「不隐藏任何清单、不加关键词和标签条件」</span>
+            </div>
+          </div>
+        </section>
+
+        <!-- ============================ 多端同步 ============================ -->
+        <section class="page" data-page="sync" hidden>
+          <div class="card">
+            <h2 class="card-title">选择同步方式</h2>
+            <p class="card-desc">浮签把本地待办保存成一个 <span class="mono">floatdo-sync.json</span> 文件，通过你选的存储在多台电脑之间合并。滴答清单本身就是云端数据，不需要靠这里同步。</p>
+            <div class="providers" id="providers" role="radiogroup" aria-label="同步方式">
+              <button class="provider" data-provider="off" role="radio">
+                <span class="radio"></span>
+                <span class="provider-main"><span class="provider-name">关闭同步</span><span class="provider-desc">只在这台电脑上保存，简单、不联网。</span></span>
+              </button>
+              <button class="provider" data-provider="folder" role="radio">
+                <span class="radio"></span>
+                <span class="provider-main"><span class="provider-name">本地文件夹 / 网盘同步盘 <span class="tag-pill">推荐 · 最省事</span></span><span class="provider-desc">把同步文件放进 Google Drive、OneDrive、坚果云或群晖 Drive 的本地同步目录，由它们负责跨设备同步，不用申请任何密钥。</span></span>
+              </button>
+              <button class="provider" data-provider="webdav" role="radio">
+                <span class="radio"></span>
+                <span class="provider-main"><span class="provider-name">群晖 WebDAV / NAS</span><span class="provider-desc">群晖安装 WebDAV Server 后直连，也兼容坚果云、Nextcloud、Alist 等 WebDAV 服务。</span></span>
+              </button>
+              <button class="provider" data-provider="s3" role="radio">
+                <span class="radio"></span>
+                <span class="provider-main"><span class="provider-name">S3 兼容存储</span><span class="provider-desc">AWS S3、Cloudflare R2、MinIO、阿里云 OSS、腾讯云 COS 等 S3 兼容对象存储。</span></span>
+              </button>
+              <button class="provider" data-provider="gdrive" role="radio">
+                <span class="radio"></span>
+                <span class="provider-main"><span class="provider-name">Google Drive 直连</span><span class="provider-desc">通过 Google 账号授权直接读写 Drive 里的同步文件，需要自备一个 Google Cloud OAuth 客户端。</span></span>
+              </button>
+            </div>
+          </div>
+
+          <!-- folder form -->
+          <div class="card provider-form" data-form="folder" hidden>
+            <div class="provider-head"><h2 class="card-title">本地文件夹</h2><span class="tag-pill gray">Google Drive / OneDrive / 坚果云</span></div>
+            <div class="field">
+              <label class="field-label" for="folderDir">同步文件夹</label>
+              <div class="input-row">
+                <input class="input" id="folderDir" placeholder="例如 D:\Google Drive\我的云端硬盘\FloatDo" spellcheck="false" />
+                <button class="btn btn-ghost" id="btnFolderPick">选择文件夹…</button>
+              </div>
+              <div class="field-hint">选一个由网盘客户端同步的文件夹（没有就新建一个）。如果装了 Google Drive 桌面版，直接选它下面的文件夹即可，无需配置 Google Cloud。同步文件会写在里面的 <span class="mono">floatdo-sync.json</span>。</div>
+            </div>
+            <div class="btn-row">
+              <button class="btn btn-primary" data-save-test="folder">保存并测试</button>
+              <button class="btn btn-ghost" data-sync-now="folder">立即同步</button>
+            </div>
+            <div class="result-line" id="res-folder"></div>
+          </div>
+
+          <!-- webdav form -->
+          <div class="card provider-form" data-form="webdav" hidden>
+            <div class="provider-head"><h2 class="card-title">群晖 WebDAV / NAS</h2></div>
+            <div class="field">
+              <label class="field-label" for="davUrl">服务器地址</label>
+              <input class="input mono" id="davUrl" placeholder="http://192.168.1.10:5005 或 https://nas.example.com:5006" spellcheck="false" autocomplete="off" />
+            </div>
+            <div class="field">
+              <label class="field-label" for="davUser">用户名</label>
+              <input class="input" id="davUser" placeholder="群晖 DSM 账号" autocomplete="off" spellcheck="false" />
+            </div>
+            <div class="field">
+              <label class="field-label" for="davPass">密码</label>
+              <input class="input" id="davPass" type="password" placeholder="群晖 DSM 密码" autocomplete="off" />
+              <div class="field-hint" id="davPassHint"></div>
+            </div>
+            <div class="field">
+              <label class="field-label" for="davPath">远程文件路径</label>
+              <input class="input mono" id="davPath" placeholder="/home/floatdo/floatdo-sync.json" spellcheck="false" autocomplete="off" />
+              <div class="field-hint">群晖 WebDAV 的根目录对应共享文件夹：<span class="mono">/home/floatdo/floatdo-sync.json</span> 表示 homes 共享里你的 home 目录下的 floatdo 文件夹。不存在的目录浮签会尝试自动创建（有的 NAS 需要在 File Station 里先建好）。</div>
+            </div>
+            <div class="row">
+              <div class="row-main">
+                <div class="row-label">允许自签名证书</div>
+                <div class="row-hint">用 HTTPS 连接 NAS 且证书是自签名时打开（群晖默认证书通常需要）</div>
+              </div>
+              <div class="row-ctl"><label class="switch"><input type="checkbox" id="davSelfSigned" /><span class="track"></span></label></div>
+            </div>
+            <details class="fold">
+              <summary>群晖怎么开启 WebDAV？</summary>
+              <ol class="steps">
+                <li>在群晖「套件中心」搜索并安装 <b>WebDAV Server</b>，在套件里勾选启用 HTTP（默认端口 5005）或 HTTPS（默认 5006）。</li>
+                <li>打开「控制面板 → 用户与群组 → 编辑你的账号 → 应用程序权限」，确认 <b>WebDAV Server</b> 为允许。</li>
+                <li>在 File Station 里建一个文件夹，比如在 home 下新建 <b>floatdo</b>。</li>
+                <li>服务器地址填 <span class="mono">http://群晖IP:5005</span> 或 <span class="mono">https://群晖域名:5006</span>；远程路径填 <span class="mono">/home/floatdo/floatdo-sync.json</span>（按你的共享文件夹实际路径调整）。</li>
+              </ol>
+            </details>
+            <div class="btn-row">
+              <button class="btn btn-primary" data-save-test="webdav">保存并测试</button>
+              <button class="btn btn-ghost" data-sync-now="webdav">立即同步</button>
+            </div>
+            <div class="result-line" id="res-webdav"></div>
+          </div>
+
+          <!-- s3 form -->
+          <div class="card provider-form" data-form="s3" hidden>
+            <div class="provider-head"><h2 class="card-title">S3 兼容存储</h2></div>
+            <div class="field">
+              <label class="field-label" for="s3Endpoint">Endpoint</label>
+              <input class="input mono" id="s3Endpoint" placeholder="留空使用 AWS S3；R2 形如 https://<账号ID>.r2.cloudflarestorage.com" spellcheck="false" autocomplete="off" />
+              <div class="field-hint">AWS S3 可留空；Cloudflare R2、MinIO、阿里云 OSS、腾讯云 COS 等填服务商提供的 S3 Endpoint。</div>
+            </div>
+            <div class="field">
+              <div class="field-label">区域（Region）与存储桶（Bucket）</div>
+              <div class="input-row">
+                <input class="input mono" id="s3Region" placeholder="auto（R2）或 ap-northeast-1" spellcheck="false" autocomplete="off" style="max-width:200px" />
+                <input class="input mono" id="s3Bucket" placeholder="存储桶 Bucket 名称" spellcheck="false" autocomplete="off" />
+              </div>
+            </div>
+            <div class="field">
+              <label class="field-label" for="s3Prefix">对象前缀</label>
+              <input class="input mono" id="s3Prefix" placeholder="floatdo/" spellcheck="false" autocomplete="off" />
+              <div class="field-hint">同步文件会保存在 <span class="mono">前缀 + floatdo-sync.json</span>，例如 <span class="mono">floatdo/floatdo-sync.json</span>。</div>
+            </div>
+            <div class="field">
+              <label class="field-label" for="s3Key">Access Key ID</label>
+              <input class="input mono" id="s3Key" placeholder="访问密钥 ID" spellcheck="false" autocomplete="off" />
+            </div>
+            <div class="field">
+              <label class="field-label" for="s3Secret">Secret Access Key</label>
+              <input class="input mono" id="s3Secret" type="password" placeholder="访问密钥 Secret" autocomplete="off" />
+              <div class="field-hint" id="s3SecretHint"></div>
+            </div>
+            <div class="row">
+              <div class="row-main">
+                <div class="row-label">使用路径风格访问（Path-style）</div>
+                <div class="row-hint">R2、MinIO 等自建兼容服务保持开启；AWS S3 建议关闭；七牛、阿里云 OSS 等按服务商说明</div>
+              </div>
+              <div class="row-ctl"><label class="switch"><input type="checkbox" id="s3PathStyle" /><span class="track"></span></label></div>
+            </div>
+            <div class="btn-row">
+              <button class="btn btn-primary" data-save-test="s3">保存并测试</button>
+              <button class="btn btn-ghost" data-sync-now="s3">立即同步</button>
+            </div>
+            <div class="result-line" id="res-s3"></div>
+          </div>
+
+          <!-- gdrive form -->
+          <div class="card provider-form" data-form="gdrive" hidden>
+            <div class="provider-head"><h2 class="card-title">Google Drive 直连</h2></div>
+            <div class="banner info" style="margin-top:6px">
+              <div>更省事的做法：如果这台电脑装了 <strong>Google Drive 桌面版</strong>，直接用上面的「本地文件夹 / 网盘同步盘」，把同步文件夹选到 Google Drive 目录里就行，不需要下面的 Google Cloud 配置。</div>
+            </div>
+            <div class="field">
+              <label class="field-label" for="gdClientId">OAuth Client ID</label>
+              <input class="input mono" id="gdClientId" placeholder="形如 1234567890-xxxx.apps.googleusercontent.com" spellcheck="false" autocomplete="off" />
+            </div>
+            <div class="field">
+              <label class="field-label" for="gdClientSecret">OAuth Client Secret</label>
+              <input class="input mono" id="gdClientSecret" type="password" placeholder="创建 OAuth 客户端后获得" autocomplete="off" />
+              <div class="field-hint" id="gdSecretHint"></div>
+            </div>
+            <div class="field">
+              <label class="field-label" for="gdRedirect">回调地址（已授权重定向 URI）</label>
+              <div class="input-row">
+                <input class="input mono" id="gdRedirect" readonly />
+                <button class="btn btn-ghost" id="btnCopyGdRedirect">复制</button>
+              </div>
+              <div class="field-hint">「桌面应用」类型的 OAuth 客户端默认允许本机任意端口回环回调；如果 Google 提示 redirect_uri_mismatch，请把这一整条地址加到客户端的「已授权的重定向 URI」里。</div>
+            </div>
+            <div class="status-card" style="margin-top:14px">
+              <span class="status-dot" id="gdDot"></span>
+              <div class="row-main">
+                <div class="status-title" id="gdStatusTitle" style="font-size:13.5px">未授权</div>
+                <div class="status-sub" id="gdStatusSub"></div>
+              </div>
+            </div>
+            <div class="btn-row">
+              <button class="btn btn-primary" id="btnGdSaveAuth">保存并授权</button>
+              <button class="btn btn-ghost" data-save-test="gdrive">保存并测试</button>
+              <button class="btn btn-ghost" id="btnGdDisconnect" hidden>断开授权</button>
+            </div>
+            <div class="result-line" id="res-gdrive"></div>
+            <details class="fold">
+              <summary>怎么创建 Google OAuth 客户端？（一次性，约 5 分钟）</summary>
+              <ol class="steps">
+                <li>打开 <span class="mono">console.cloud.google.com</span>，新建（或选择一个）项目。</li>
+                <li>在「API 和服务 → 库」里搜索 <b>Google Drive API</b> 并点启用。</li>
+                <li>在「API 和服务 → OAuth 同意屏幕」里选 <b>外部</b>，填应用名，测试用户里加上你自己的 Gmail 地址（个人自用保持「测试」状态即可）。</li>
+                <li>在「凭据 → 创建凭据 → OAuth 客户端 ID」里，应用类型选 <b>桌面应用</b>，创建后把 Client ID 和 Client Secret 填到上面。</li>
+                <li>点「保存并授权」，在浏览器里登录并同意；页面显示成功即完成。同步文件 <span class="mono">floatdo-sync.json</span> 会出现在你的 Google Drive 根目录。</li>
+              </ol>
+              <div class="field-hint" style="margin-top:10px">浮签只申请 <span class="mono">drive.file</span> 权限，只能看到它自己创建的文件。</div>
+            </details>
+          </div>
+
+          <div class="card">
+            <h2 class="card-title">同步状态</h2>
+            <div class="status-card" style="margin-top:8px">
+              <span class="status-dot" id="syncDot"></span>
+              <div class="row-main">
+                <div class="status-title" id="syncStatusTitle" style="font-size:13.5px">未开启同步</div>
+                <div class="status-sub" id="syncStatusSub"></div>
+              </div>
+            </div>
+            <div class="row">
+              <div class="row-main">
+                <div class="row-label">自动同步间隔</div>
+                <div class="row-hint">本地改动会在几秒后自动上传；同时按这个间隔拉取其他设备的改动</div>
+              </div>
+              <div class="row-ctl">
+                <select class="input select-short" id="syncIntervalSel" aria-label="自动同步间隔">
+                  <option value="1">每 1 分钟</option>
+                  <option value="5">每 5 分钟</option>
+                  <option value="10">每 10 分钟</option>
+                  <option value="15">每 15 分钟</option>
+                  <option value="30">每 30 分钟</option>
+                  <option value="60">每 60 分钟</option>
+                </select>
+              </div>
+            </div>
+            <div class="btn-row">
+              <button class="btn btn-primary" id="btnSyncNow">立即同步</button>
+              <span class="field-hint">多台电脑各自修改时按任务「最后修改时间」逐条合并，不会整份覆盖。只同步浮签本地待办；不同步滴答清单镜像。</span>
+            </div>
+          </div>
+        </section>
+
+        <!-- ============================ AI 助手 ============================ -->
+        <section class="page" data-page="ai" hidden>
+          <div class="banner info">
+            <div>浮签的 AI 能力由<strong>你自己的大模型服务</strong>驱动：请求从这台电脑直接发往下面填写的接口地址，不经过任何中转（浮签没有服务器）。API Key 使用系统加密存储保存在本机。任何兼容 OpenAI <span class="mono">/chat/completions</span> 的服务都能用。</div>
+          </div>
+
+          <div class="card">
+            <h2 class="card-title">模型服务</h2>
+            <div class="field">
+              <div class="field-label">服务商</div>
+              <select class="input select-short" id="aiProvider" aria-label="服务商"></select>
+              <div class="field-hint">选择后会自动填入对应的接口地址与推荐模型，可以再手动修改</div>
+            </div>
+            <div class="field">
+              <div class="field-label">接口地址（Base URL）</div>
+              <input class="input mono" id="aiBaseUrl" placeholder="https://api.openai.com/v1" spellcheck="false" autocomplete="off" />
+            </div>
+            <div class="field">
+              <div class="field-label">模型名称</div>
+              <input class="input mono" id="aiModel" placeholder="gpt-4o-mini" spellcheck="false" autocomplete="off" />
+            </div>
+            <div class="field">
+              <div class="field-label">API Key</div>
+              <input class="input" id="aiApiKey" type="password" placeholder="sk-……（Ollama 等本地服务可留空）" autocomplete="off" spellcheck="false" />
+              <div class="field-hint" id="aiKeyHint"></div>
+            </div>
+            <div class="btn-row">
+              <button class="btn btn-primary" id="btnAiSave">保存</button>
+              <button class="btn btn-ghost" id="btnAiTest">测试连接</button>
+              <span class="field-hint" id="aiResult" style="margin-left:4px"></span>
+            </div>
+          </div>
+
+          <div class="card">
+            <h2 class="card-title">AI 能帮你做什么</h2>
+            <ul class="tips">
+              <li><b>今日简报 / 本周小结</b>：浮窗顶部切到「AI」，点一下快捷指令，结合当前待办与笔记生成先做什么、有哪些逾期风险、时间怎么排。</li>
+              <li><b>任务拆解</b>：把最紧急的（或你指定的一条）任务拆成 3~6 个可执行步骤，勾选后一键全部加入待办。</li>
+              <li><b>笔记整理</b>：在笔记编辑器里点「AI 整理」，把随手记的内容整理成带摘要和待办要点的 Markdown，并另存为新笔记。</li>
+              <li><b>自由提问</b>：直接问「今天先做什么」「帮我估一下这周工作量」，AI 会基于此刻的工作台数据回答，回复可一键复制或存为笔记。</li>
+              <li><b>发送了什么</b>：只在你每次点击时，发送当前未完成待办、今天已完成和最近 6 篇笔记的摘要；不会发送密钥、设置或其它文件。</li>
+            </ul>
+          </div>
+        </section>
+
+        <!-- ============================ 数据 ============================ -->
+        <section class="page" data-page="data" hidden>
+          <div class="stats">
+            <div class="stat"><div class="num" id="statLocal">0</div><div class="lbl">本地待办</div></div>
+            <div class="stat"><div class="num" id="statDone">0</div><div class="lbl">已完成本地待办</div></div>
+            <div class="stat"><div class="num" id="statDida">0</div><div class="lbl">滴答清单待办</div></div>
+            <div class="stat"><div class="num" id="statHidden">0</div><div class="lbl">被筛选隐藏</div></div>
+          </div>
+
+          <div class="banner warn" id="secureWarn" hidden>
+            <div>当前系统无法使用安全加密存储（DPAPI），保存的密钥会以未加密形式放在本机数据目录里，请注意保护你的 Windows 账号。</div>
+          </div>
+
+          <div class="card">
+            <h2 class="card-title">备份与迁移</h2>
+            <p class="card-desc">导出包含全部本地待办、滴答清单镜像任务和设置（不含任何密钥、密码与令牌）。导入时按任务最后修改时间合并，不会整份覆盖现有数据。</p>
+            <div class="btn-row">
+              <button class="btn btn-ghost" id="btnExport">导出备份 JSON</button>
+              <button class="btn btn-ghost" id="btnImport">导入并合并备份</button>
+            </div>
+          </div>
+
+          <div class="card">
+            <h2 class="card-title">清理</h2>
+            <div class="row">
+              <div class="row-main">
+                <div class="row-label">清除已完成的本地待办</div>
+                <div class="row-hint">把已经勾选的本地待办彻底移除；其他设备同步后也会一起移除。不影响滴答清单里的已完成任务。</div>
+              </div>
+              <div class="row-ctl"><button class="btn btn-ghost btn-sm" id="btnClearDone">清除</button></div>
+            </div>
+          </div>
+
+          <div class="card">
+            <h2 class="card-title">关于浮签</h2>
+            <div class="row">
+              <div class="row-main">
+                <div class="row-label">FloatDo <span id="aboutVersion" class="field-hint"></span></div>
+                <div class="row-hint">常驻桌面的工作待办悬浮窗。数据优先保存在本机，云同步可选、可关。</div>
+              </div>
+            </div>
+            <div class="row">
+              <div class="row-main">
+                <div class="row-label">数据目录</div>
+                <div class="field-hint mono" id="dataDir" style="user-select:text; word-break:break-all; margin-top:4px"></div>
+              </div>
+              <div class="row-ctl">
+                <button class="btn btn-ghost btn-sm" id="btnCopyDataDir">复制路径</button>
+                <button class="btn btn-ghost btn-sm" id="btnOpenDataDir">打开文件夹</button>
+              </div>
+            </div>
+            <div class="row">
+              <div class="row-main">
+                <div class="row-label">退出浮签</div>
+                <div class="row-hint">完全退出程序（托盘图标也会消失）。平时点浮窗的 × 只是隐藏到托盘。</div>
+              </div>
+              <div class="row-ctl"><button class="btn btn-danger btn-sm" id="btnQuit">退出浮签</button></div>
+            </div>
+          </div>
+        </section>
+      </div>
+    </section>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <script src="settings.js"></script>
+</body>
+</html>

@@ -1,0 +1,21 @@
+{
+  "name": "floatdo",
+  "productName": "FloatDo",
+  "version": "1.0.0",
+  "description": "浮签 FloatDo — 常驻桌面的悬浮待办窗，支持滴答清单同步与工作筛选，可用文件夹 / 群晖 WebDAV / S3 / Google Drive 多端同步。",
+  "main": "src/main/main.js",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test",
+    "icons": "python scripts/make_icons.py",
+    "package": "node scripts/package.js"
+  },
+  "dependencies": {
+    "@aws-sdk/client-s3": "^3.1197.0"
+  },
+  "devDependencies": {
+    "electron": "^45.8.2",
+    "@electron/packager": "^20.3.1"
+  }
+}

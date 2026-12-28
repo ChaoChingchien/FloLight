@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="utf-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; script-src 'self'" />
+  <title>浮签</title>
+  <link rel="stylesheet" href="widget.css" />
+</head>
+<body class="expanded">
+  <!-- Collapsed pill -->
+  <div class="pill" id="pill" aria-label="浮签计数条">
+    <span class="pill-logo" aria-hidden="true">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
+    </span>
+    <span class="pill-text" id="pillText">浮签</span>
+    <button class="pill-expand" id="btnExpand" title="展开浮签" aria-label="展开浮签">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
+    </button>
+  </div>
+
+  <!-- Expanded card -->
+  <div class="card" id="card">
+    <header class="hd" id="hd">
+      <div class="brand">
+        <span class="logo" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
+        </span>
+        <span class="brand-name">浮签</span>
+      </div>
+      <div class="hd-date" id="dateLabel"></div>
+      <div class="mode-seg" id="modeSeg" role="tablist" aria-label="切换待办、笔记与 AI">
+        <button class="mode-btn" data-mode="tasks" role="tab" title="待办">待办</button>
+        <button class="mode-btn" data-mode="notes" role="tab" title="笔记">笔记</button>
+        <button class="mode-btn" data-mode="ai" role="tab" title="AI 助手">AI</button>
+      </div>
+      <div class="hd-actions">
+        <button class="icon-btn sync-btn" id="btnSync" data-status="idle" title="立即同步" aria-label="同步状态">
+          <span class="sync-ico" id="syncIco"></span>
+          <span class="sync-dot"></span>
+        </button>
+        <button class="icon-btn" id="btnSettings" title="设置" aria-label="设置"></button>
+        <button class="icon-btn" id="btnCollapse" title="收起为计数条" aria-label="收起为计数条"></button>
+        <button class="icon-btn" id="btnClose" title="隐藏到系统托盘（右键托盘图标可退出）" aria-label="隐藏到系统托盘"></button>
+      </div>
+    </header>
+
+    <div class="sub">
+      <nav class="tabs" id="tabs" role="tablist" aria-label="任务筛选">
+        <button class="tab" data-tab="all" role="tab">全部<span class="tab-count" id="cntAll"></span></button>
+        <button class="tab" data-tab="today" role="tab">今天<span class="tab-count" id="cntToday"></span></button>
+        <button class="tab" data-tab="important" role="tab">重要<span class="tab-count" id="cntImportant"></span></button>
+      </nav>
+      <div class="progress" id="progress" hidden>
+        <span class="progress-label" id="progressLabel"></span>
+        <span class="progress-track"><i id="progressBar"></i></span>
+      </div>
+      <div class="notes-bar" id="notesBar" hidden>
+        <span class="notes-bar-title">笔记本</span>
+        <span class="notes-hint" id="notesHint"></span>
+      </div>
+      <div class="notes-bar" id="aiBar" hidden>
+        <span class="notes-bar-title">AI 助手</span>
+        <span class="notes-hint" id="aiHint"></span>
+      </div>
+    </div>
+
+    <main class="list" id="list"></main>
+
+    <!-- Note editor (shown instead of the list while editing a note) -->
+    <section class="note-editor" id="noteEditor" hidden aria-label="编辑笔记">
+      <div class="ne-head">
+        <button class="ne-back" id="neBack" title="保存并返回笔记列表">‹ 返回</button>
+        <button class="ne-back ne-ai" id="nePolish" title="让 AI 把这篇笔记整理成结构化 Markdown，并另存为新笔记">AI 整理</button>
+        <span class="ne-status" id="neStatus"></span>
+        <button class="icon-btn ne-btn" id="nePin" title="置顶这篇笔记" aria-label="置顶"></button>
+        <button class="icon-btn ne-btn danger" id="neDelete" title="删除这篇笔记" aria-label="删除笔记"></button>
+      </div>
+      <input class="ne-title" id="neTitle" type="text" maxlength="200" placeholder="标题（可留空）" autocomplete="off" spellcheck="false" />
+      <textarea class="ne-body" id="neBody" placeholder="写点什么…… 支持多行，内容会自动保存" spellcheck="false"></textarea>
+      <div class="ne-foot">自动保存在本机；开启同步后会和其它设备合并</div>
+    </section>
+
+    <footer class="ft">
+      <div class="addbar" id="addbar">
+        <button class="due-btn" id="btnDue" title="设置截止日期">
+          <span class="due-ico" id="dueIco"></span>
+          <span id="dueLabel">日期</span>
+        </button>
+        <button class="due-clear" id="btnDueClear" title="清除日期" aria-label="清除日期" hidden>×</button>
+        <input id="quickAdd" type="text" placeholder="添加工作待办，回车保存" maxlength="200" autocomplete="off" spellcheck="false"
+               title="小技巧：在开头写「今天 / 明天 / 周五 / 下周一」会自动设为截止日期" />
+        <input id="duePicker" type="date" tabindex="-1" aria-hidden="true" />
+        <button class="add-btn" id="btnAdd" title="添加（回车）" aria-label="添加任务"></button>
+      </div>
+      <div class="footnote" id="footnote"></div>
+    </footer>
+
+    <div class="resize-grip" id="grip" title="拖动调整大小"></div>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script src="widget.js"></script>
+</body>
+</html>

@@ -1,0 +1,89 @@
+'use strict';
+
+const { contextBridge, ipcRenderer } = require('electron');
+
+function invoke(channel, ...args) {
+  return ipcRenderer.invoke(channel, ...args);
+}
+
+function subscribe(channel, cb) {
+  const handler = (_event, payload) => cb(payload);
+  ipcRenderer.on(channel, handler);
+  return () => ipcRenderer.removeListener(channel, handler);
+}
+
+contextBridge.exposeInMainWorld('floatdo', {
+  getState: () => invoke('state:get'),
+  onState: (cb) => subscribe('state', cb),
+  onToast: (cb) => subscribe('toast', cb),
+  onNavigate: (cb) => subscribe('navigate', cb),
+
+  // tasks
+  taskAdd: (payload) => invoke('task:add', payload),
+  taskUpdate: (id, patch) => invoke('task:update', id, patch),
+  taskToggle: (id, done) => invoke('task:toggle', id, done),
+  taskDelete: (id) => invoke('task:delete', id),
+
+  // notes
+  noteAdd: (payload) => invoke('note:add', payload),
+  noteUpdate: (id, patch) => invoke('note:update', id, patch),
+  noteDelete: (id) => invoke('note:delete', id),
+
+  // ai workbench
+  ai: {
+    chat: (payload) => invoke('ai:chat', payload),
+    brief: (kind) => invoke('ai:brief', kind),
+    breakdown: (payload) => invoke('ai:breakdown', payload),
+    polish: (payload) => invoke('ai:polish', payload),
+    test: () => invoke('ai:test'),
+  },
+
+  // config
+  configSet: (path, value) => invoke('config:set', path, value),
+  secretSet: (key, value) => invoke('secret:set', key, value),
+
+  // widget window
+  widgetCollapse: (flag) => invoke('widget:collapse', flag),
+  widgetHide: () => invoke('widget:hide'),
+  widgetSetTab: (tab) => invoke('widget:setTab', tab),
+  widgetDragStart: () => invoke('widget:dragStart'),
+  widgetDragTo: (dx, dy) => invoke('widget:dragTo', dx, dy),
+  widgetDragEnd: () => invoke('widget:dragEnd'),
+  widgetResizeStart: () => invoke('widget:resizeStart'),
+  widgetResizeTo: (dw, dh) => invoke('widget:resizeTo', dw, dh),
+  widgetResizeEnd: () => invoke('widget:resizeEnd'),
+
+  // settings
+  openSettings: (tab) => invoke('settings:open', tab),
+
+  // dida / ticktick
+  dida: {
+    saveCredentials: (payload) => invoke('dida:saveCredentials', payload),
+    authorize: () => invoke('dida:authorize'),
+    cancelAuth: () => invoke('dida:cancelAuth'),
+    submitCallback: (input) => invoke('dida:submitCallback', input),
+    syncNow: () => invoke('dida:syncNow'),
+    disconnect: () => invoke('dida:disconnect'),
+  },
+
+  // filter
+  filterPreview: (rules) => invoke('filter:preview', rules),
+
+  // sync
+  sync: {
+    save: (provider, values, secrets) => invoke('sync:save', provider, values, secrets),
+    test: (provider) => invoke('sync:test', provider),
+    now: () => invoke('sync:now'),
+    gdriveAuthorize: () => invoke('sync:gdriveAuthorize'),
+    gdriveDisconnect: () => invoke('sync:gdriveDisconnect'),
+  },
+
+  // data & misc
+  dataExport: () => invoke('data:export'),
+  dataImport: () => invoke('data:import'),
+  clearCompleted: () => invoke('data:clearCompleted'),
+  copyText: (text) => invoke('clipboard:write', text),
+  chooseFolder: (current) => invoke('dialog:chooseFolder', current),
+  openDataDir: () => invoke('app:openDataDir'),
+  quit: () => invoke('app:quit'),
+});
