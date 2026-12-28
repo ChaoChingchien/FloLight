@@ -33,6 +33,7 @@ const DEFAULT_CONFIG = {
     provider: 'openai',
     baseUrl: 'https://api.openai.com/v1',
     model: 'gpt-4o-mini',
+    transcribeModel: 'whisper-1',
   },
   sync: {
     provider: 'off',
@@ -362,7 +363,7 @@ class Store {
     this.meta.localUpdatedAt = Date.now();
   }
 
-  addTask({ title, due, priority, notes } = {}) {
+  addTask({ title, due, priority, notes, assignee } = {}) {
     const t = String(title == null ? '' : title).replace(/\s+/g, ' ').trim().slice(0, 300);
     if (!t) throw new Error('任务内容不能为空');
     const now = Date.now();
@@ -374,6 +375,7 @@ class Store {
       doneAt: null,
       due: isDateStr(due) ? due : null,
       priority: [0, 1, 2, 3].includes(priority) ? priority : 0,
+      assignee: typeof assignee === 'string' ? assignee.replace(/\s+/g, ' ').trim().slice(0, 40) : '',
       createdAt: now,
       updatedAt: now,
       deleted: false,
@@ -401,6 +403,7 @@ class Store {
     if ('notes' in patch) t.notes = String(patch.notes || '').slice(0, 2000);
     if ('due' in patch) t.due = isDateStr(patch.due) ? patch.due : null;
     if ('priority' in patch) t.priority = [0, 1, 2, 3].includes(patch.priority) ? patch.priority : 0;
+    if ('assignee' in patch) t.assignee = typeof patch.assignee === 'string' ? patch.assignee.replace(/\s+/g, ' ').trim().slice(0, 40) : '';
     t.updatedAt = Date.now();
     this._touch();
     this.scheduleDataSave();

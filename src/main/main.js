@@ -32,8 +32,8 @@ const { applyFilter, normalizeFilter, evaluateTask } = require('./dida/filter');
 const { todayStr } = require('./util/dates');
 const { pickDueReminders, pruneReminderKeys, reminderMessage } = require('./reminders');
 const {
-  AI_PRESETS, AiError, chat: aiChatOnce, buildChatMessages, buildBriefMessages, buildBreakdownMessages,
-  buildPolishMessages, parseBreakdown, titleFromReply,
+  AI_PRESETS, AiError, chat: aiChatOnce, transcribe: aiTranscribe, buildChatMessages, buildBriefMessages, buildBreakdownMessages,
+  buildPolishMessages, buildMeetingMessages, parseBreakdown, parseMeeting, titleFromReply,
 } = require('./ai');
 
 const ROOT = path.join(__dirname, '..', '..');
@@ -1099,7 +1099,7 @@ const ALLOWED_SECRET_SET = [
 
 function aiCreds() {
   const a = store.config.ai || {};
-  return { baseUrl: a.baseUrl, model: a.model, apiKey: store.getSecret('ai.apiKey') };
+  return { baseUrl: a.baseUrl, model: a.model, transcribeModel: a.transcribeModel || '', apiKey: store.getSecret('ai.apiKey') };
 }
 
 /** 本地 Ollama 之类不需要 API Key；其它服务需要填写 Key */
@@ -1147,6 +1147,7 @@ function aiPublicInfo() {
     provider: a.provider || 'openai',
     baseUrl: a.baseUrl || '',
     model: a.model || '',
+    transcribeModel: a.transcribeModel || '',
     hasKey: store.hasSecret('ai.apiKey'),
     ready: aiConfigured(),
     presets: AI_PRESETS,
@@ -1297,6 +1298,37 @@ function registerIpc() {
       temperature: 0,
     });
     return { ok: true, reply: r.content, model: r.model };
+  });
+
+  handle('ai:audioPick', async () => {
+    const parent = settingsWin && settingsWin.isVisible() ? settingsWin : widgetWin;
+    const res = await dialog.showOpenDialog(parent, {
+      title: '选择录音文件',
+      properties: ['openFile'],
+      filters: [{ name: '录音 / 音频', extensions: ['mp3', 'm4a', 'wav', 'ogg', 'oga', 'webm', 'mp4', 'flac', 'aac', 'amr', 'opus'] }],
+    });
+    if (res.canceled || !res.filePaths || !res.filePaths[0]) return { ok: true, canceled: true };
+    return { ok: true, canceled: false, path: res.filePaths[0], name: path.basename(res.filePaths[0]) };
+  });
+
+  handle('ai:transcribe', async (payload = {}) => {
+    const filePath = typeof payload.path === 'string' ? payload.path : '';
+    if (!filePath) throw new AppError('请先选择一段录音文件');
+    const creds = aiCreds();
+    const r = await aiTranscribe({ baseUrl: creds.baseUrl, apiKey: creds.apiKey, model: creds.transcribeModel, filePath, language: 'zh' });
+    if (!r.text) throw new AppError('没有识别出任何文字：录音可能太短或没有人声');
+    return { ok: true, text: r.text, model: r.model };
+  });
+
+  handle('ai:meeting', async (payload = {}) => {
+    requireAi();
+    const transcript = String(payload.transcript == null ? '' : payload.transcript).trim();
+    if (!transcript) throw new AppError('没有可分析的转写文字');
+    const ctx = aiContext();
+    const r = await aiChatOnce({ ...aiCreds(), messages: buildMeetingMessages(transcript, ctx), temperature: 0.2, timeoutMs: 90000 });
+    const meeting = parseMeeting(r.content);
+    if (!meeting) throw new AppError('AI 没有返回可用的会议纪要，请再试一次或换一个更擅长按格式输出的模型');
+    return { ok: true, meeting, transcript };
   });
 
   // ---- config / secrets ----

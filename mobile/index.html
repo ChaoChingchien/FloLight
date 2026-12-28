@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#faf8f4" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="description" content="浮签 FloatDo 手机端：悬浮待办的随手版——待办、笔记，与桌面端通过 WebDAV / S3(R2) 同步" />
+  <title>浮签 FloatDo</title>
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="icon" href="icon.png" />
+  <link rel="apple-touch-icon" href="icon.png" />
+  <link rel="stylesheet" href="mobile.css" />
+</head>
+<body>
+  <header class="top">
+    <div class="brand">
+      <span class="logo" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
+      </span>
+      <span class="brand-name">浮签</span>
+    </div>
+    <nav class="seg" id="viewSeg" role="tablist" aria-label="切换待办与笔记">
+      <button data-view="tasks" class="on" role="tab">待办</button>
+      <button data-view="notes" role="tab">笔记</button>
+    </nav>
+    <button class="icon-btn" id="btnSync" aria-label="立即同步" title="立即同步">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></svg>
+      <span class="sync-dot" id="syncDot" data-state="off"></span>
+    </button>
+    <button class="icon-btn" id="btnSettings" aria-label="设置" title="设置">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1.03 1.56V21a2 2 0 1 1-4 0v-.09A1.7 1.7 0 0 0 8.98 19.4a1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.7 1.7 0 0 0 .34-1.87 1.7 1.7 0 0 0-1.56-1.03H3a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 4.6 8.98a1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.7 1.7 0 0 0 1.87.34H9a1.7 1.7 0 0 0 1.03-1.56V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1.03 1.56 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.7 1.7 0 0 0-.34 1.87V9c.26.6.85 1 1.56 1.03H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.51 1z"/></svg>
+    </button>
+  </header>
+
+  <main id="main" class="main"></main>
+
+  <footer class="addbar" id="addbar">
+    <button class="date-btn" id="btnDue" title="设置截止日期" hidden>日期</button>
+    <input class="date-native" id="dueInput" type="date" tabindex="-1" aria-hidden="true" />
+    <input id="addInput" type="text" placeholder="添加待办，回车保存" maxlength="200" autocomplete="off" enterkeyhint="done" />
+    <button class="add-btn" id="btnAdd" aria-label="添加">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M5 12h14M12 5v14"/></svg>
+    </button>
+  </footer>
+
+  <!-- 笔记编辑 -->
+  <section class="sheet" id="noteSheet" hidden aria-label="编辑笔记">
+    <div class="sheet-top">
+      <button class="text-btn" id="noteBack">‹ 返回</button>
+      <span class="note-status" id="noteStatus"></span>
+      <button class="text-btn accent" id="notePin">置顶</button>
+      <button class="text-btn danger" id="noteDelete">删除</button>
+    </div>
+    <input class="note-title" id="noteTitle" type="text" maxlength="200" placeholder="标题（可留空）" autocomplete="off" />
+    <textarea class="note-body" id="noteBody" placeholder="写点什么…… 内容会自动保存"></textarea>
+  </section>
+
+  <!-- 待办编辑 -->
+  <section class="sheet sheet-card" id="taskSheet" hidden aria-label="编辑待办">
+    <h2 class="sheet-title">编辑待办</h2>
+    <label class="field">
+      <span>内容</span>
+      <input id="tTitle" type="text" maxlength="200" />
+    </label>
+    <label class="field">
+      <span>截止日期</span>
+      <input id="tDue" type="date" />
+    </label>
+    <div class="field">
+      <span>优先级</span>
+      <div class="seg pri-seg" id="tPriority">
+        <button data-p="0">普通</button>
+        <button data-p="1">低</button>
+        <button data-p="2">中</button>
+        <button data-p="3">高</button>
+      </div>
+    </div>
+    <div class="sheet-actions">
+      <button class="btn danger-ghost" id="tDelete">删除</button>
+      <button class="btn ghost" id="tCancel">取消</button>
+      <button class="btn primary" id="tSave">保存</button>
+    </div>
+  </section>
+
+  <!-- 设置 / 同步 -->
+  <section class="sheet sheet-card tall" id="settingsSheet" hidden aria-label="设置">
+    <div class="sheet-head">
+      <h2 class="sheet-title">同步设置</h2>
+      <button class="text-btn" id="settingsClose">关闭</button>
+    </div>
+    <p class="hint">手机端会把本地待办与笔记同步到你自己的存储：选「WebDAV」（群晖 NAS、坚果云等）或「S3 兼容」（Cloudflare R2、AWS S3、MinIO）。与桌面端使用同一套同步文件，两端改同一条时以较新的修改为准。</p>
+    <div class="field">
+      <span>同步方式</span>
+      <div class="seg" id="provSeg">
+        <button data-prov="off">不启用</button>
+        <button data-prov="webdav">WebDAV</button>
+        <button data-prov="s3">S3 / R2</button>
+      </div>
+    </div>
+
+    <div id="formWebdav" hidden>
+      <label class="field"><span>地址</span><input id="wdUrl" type="url" placeholder="https://nas.example.com:5006" autocomplete="off" /></label>
+      <label class="field"><span>用户名</span><input id="wdUser" type="text" autocomplete="off" /></label>
+      <label class="field"><span>密码</span><input id="wdPass" type="password" autocomplete="off" /></label>
+      <label class="field"><span>远程文件路径</span><input id="wdPath" type="text" placeholder="/home/floatdo/floatdo-sync.json" autocomplete="off" /></label>
+    </div>
+
+    <div id="formS3" hidden>
+      <label class="field"><span>Endpoint</span><input id="s3Endpoint" type="url" placeholder="https://<账号ID>.r2.cloudflarestorage.com（AWS S3 可留空）" autocomplete="off" /></label>
+      <label class="field"><span>Region</span><input id="s3Region" type="text" placeholder="auto（R2）/ ap-northeast-1" autocomplete="off" /></label>
+      <label class="field"><span>Bucket</span><input id="s3Bucket" type="text" autocomplete="off" /></label>
+      <label class="field"><span>前缀</span><input id="s3Prefix" type="text" placeholder="floatdo/" autocomplete="off" /></label>
+      <label class="field"><span>Access Key ID</span><input id="s3Key" type="text" autocomplete="off" /></label>
+      <label class="field"><span>Secret Access Key</span><input id="s3Secret" type="password" autocomplete="off" /></label>
+      <label class="check"><input id="s3PathStyle" type="checkbox" /> 使用路径风格访问（MinIO 等通常需要）</label>
+    </div>
+
+    <label class="field" id="intervalField">
+      <span>自动同步间隔</span>
+      <select id="intervalSel">
+        <option value="5">5 分钟</option>
+        <option value="10">10 分钟</option>
+        <option value="30">30 分钟</option>
+        <option value="60">60 分钟</option>
+      </select>
+    </label>
+
+    <div class="btn-row">
+      <button class="btn primary" id="btnSaveSync">保存</button>
+      <button class="btn ghost" id="btnTestSync">测试连接</button>
+      <button class="btn ghost" id="btnSyncNow">立即同步</button>
+    </div>
+    <div class="sync-status" id="syncStatus"></div>
+    <p class="hint tiny">提示：在手机浏览器里（PWA）直接连 S3/R2 需要给存储桶配置允许跨域的 CORS 规则；群晖 WebDAV 不返回跨域头，浏览器里可能连不上，建议使用打包后的安卓 App（Capacitor 壳，见 README）。</p>
+  </section>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <script src="core.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

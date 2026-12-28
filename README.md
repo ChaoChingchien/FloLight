@@ -1,9 +1,9 @@
 # 浮签 FloatDo
 
-> 常驻桌面的悬浮工作待办窗：把**滴答清单**里属于工作的待办直接浮在桌面上，顺手勾掉；生活类任务自动过滤掉；本地新建的待办还能通过**同步文件夹 / 群晖 WebDAV / S3 / Google Drive** 在多台电脑间同步。
+> 常驻桌面的悬浮**工作台**：待办、笔记、AI 助手三合一。把**滴答清单**里属于工作的待办直接浮在桌面上，顺手勾掉；随手记笔记；把会议录音转成纪要、拆成待办并标好负责人；本地内容还能通过**同步文件夹 / 群晖 WebDAV / S3 / Google Drive** 在两台电脑与手机 / 平板之间同步。
 
 打开滴答清单、等它加载、再点进清单……工作里真正要紧的待办往往就差这一下，于是就想干脆把它贴在桌面上。
-浮签是一个 Windows 桌面悬浮小窗（Electron），无边框、始终置顶、不占任务栏，收起后只剩一条 204×56 的计数条。
+浮签是一个 Windows 桌面悬浮小窗（Electron），无边框、始终置顶、不占任务栏，收起后只剩一条 204×56 的计数条；手机 / 平板端是同一套数据模型的 PWA + Capacitor 安卓壳（见 [docs/ANDROID.md](docs/ANDROID.md)）。
 
 ![浮窗主界面](docs/screenshots/widget-light.png)
 
@@ -15,31 +15,42 @@
 
 ## 功能一览
 
-- **悬浮窗常驻桌面**：无边框透明圆角卡片，始终置顶、不占任务栏、托盘常驻；可拖动、可拖右下角缩放，位置尺寸自动记住；点「−」收成计数条（显示待办数，超期时圆点变红），再点一下展开。
+- **悬浮窗常驻桌面**：无边框透明圆角卡片，始终置顶、不占任务栏、托盘常驻；可拖动、可拖右下角缩放，位置尺寸自动记住；点「−」收成计数条（显示待办数，超期时圆点变红），再点一下展开。顶部一键切换 **待办 / 笔记 / AI** 三个视图。
 - **滴答清单集成（双向）**：通过滴答清单 / TickTick 开放 API 的 OAuth2 授权后，拉取你的清单和未完成任务显示在浮窗里；在浮窗里勾选完成会**回写**到滴答。支持国内版（滴答清单）与国际版（TickTick）。
 - **工作筛选**：按「清单」「关键词」「标签」「是否有日期」四种规则过滤掉生活类任务，只留工作；规则改完立即生效，设置页带实时预览；浮窗底部会显示「已隐藏 N 项」。
-- **多端同步（四种方式任选）**：
-  - **同步文件夹**（推荐）：把文件夹放进 Google Drive 桌面版、OneDrive、坚果云、群晖 Drive 的同步目录即可，不需要任何账号配置；
-  - **群晖 WebDAV / NAS**：直接连群晖 DSM 的 WebDAV Server，或任意 WebDAV 服务；
-  - **S3 兼容存储**：AWS S3、Cloudflare R2、MinIO、阿里云 OSS 的 S3 兼容接口等；
-  - **Google Drive 直连**：填自己的 Google OAuth 客户端（PKCE），应用只读写自己创建的 `floatdo-sync.json`。
-  本地任务的同步是 last-write-wins 合并（按 `updatedAt`，带删除墓碑），多台电脑改同一个任务不会互相覆盖。
-- **本地待办**：输入即记，支持「今天 / 明天 / 后天 / 周X / 下周X」自然语言日期前缀、优先级（重要）、截止日期、双击编辑、完成后可撤销；今天完成的进度条。
+- **本地待办**：输入即记，支持「今天 / 明天 / 后天 / 周X / 下周X」自然语言日期前缀、优先级（重要）、截止日期、**负责人（@张三）**、双击编辑、完成后可撤销；今天完成的进度条。
+- **笔记**：待办视图旁一键切到「笔记」。快速记录、自动保存（600ms 防抖）、置顶、删除；随待办一起参与多端同步。
+- **AI 工作台（自带 API Key）**：接入任意 OpenAI 兼容服务（OpenAI、DeepSeek、通义千问、Kimi、智谱、Groq、本地 Ollama…），请求从本机直发你填写的接口。
+  - **今日简报 / 本周小结**：结合当前未完成待办、今天已完成和最近笔记生成优先级建议、逾期风险与时间安排；
+  - **任务拆解**：把最紧急（或指定）的任务拆成 3~6 个可执行步骤，勾选后一键加入待办；
+  - **笔记整理**：在笔记编辑器点「AI 整理」，把随手记的内容整理成带摘要和待办要点的 Markdown 并另存为新笔记；
+  - **自由提问**：直接问「今天先做什么」，回复可复制或一键存为笔记。
+- **录音 → 转写 → 纪要 → 任务布置**：在「AI → 录音纪要」里选一段会议 / 通话录音（mp3 / m4a / wav / ogg / webm / mp4，≤ 24 MB），或直接粘贴会议文字。浮签调用 OpenAI 兼容的 `/audio/transcriptions` 转写（whisper-1 / gpt-4o-mini-transcribe / Groq whisper 等），再由大模型整理出**摘要、决定、行动项**；每条行动项带**负责人**与截止日期，勾选后一键加入待办（自动带上 @负责人，随同步带到其它设备），也可以「复制派发清单」直接发给同事。
+- **多端同步（四种方式任选）**：同步文件夹、群晖 WebDAV / NAS、S3 兼容存储（R2 / AWS / MinIO）、Google Drive 直连；本地待办与笔记都是 last-write-wins 合并（按 `updatedAt`，带删除墓碑），多台电脑改同一条不会互相覆盖。
+- **手机 / 平板**：`mobile/` 目录是纯前端的手机端应用（待办 + 笔记 + WebDAV / S3 同步），可当 PWA 装到主屏幕，也可用 Capacitor 打成安卓 APK（壳内走原生网络请求，无跨域问题）。详见 [docs/ANDROID.md](docs/ANDROID.md)。
 - **到期提醒**：滴答里带具体时刻的任务，到点前 10 分钟弹一次系统通知（被筛选隐藏的任务不提醒，可在设置里关闭）。
-- **外观与效率**：浅色「暖纸」/ 深色「夜墨」/ 跟随系统三种主题、不透明度 45%–100%、全局快捷键（默认 `Ctrl+Alt+T` 显示/隐藏）、开机自启（登录后静默启动）。
-- **数据在你手里**：全部数据保存在本机；密钥用系统级加密存储（Windows DPAPI / macOS 钥匙串）；支持导出 / 导入 JSON、清除已完成；无遥测、不经过任何第三方服务器（除你自己配置的同步目标和滴答官方 API）。
+- **外观与效率**：浅色「暖纸」/ 深色「夜墨」/ 跟随系统三种主题、不透明度 45%–100%、全局快捷键（默认 `Ctrl+Alt+T` 显示/隐藏）、开机自启、数据导出 / 导入。
+- **数据在你手里**：全部数据保存在本机；密钥用系统级加密存储（Windows DPAPI / macOS 钥匙串）；无遥测、不经过任何第三方服务器（除你自己配置的同步目标、AI 服务和滴答官方 API）。
 
 ---
 
 ## 截图
 
-| 浅色 · 暖纸 | 设置 · 常规 |
+| 浅色 · 暖纸 | 笔记 |
 |---|---|
-| ![浅色浮窗](docs/screenshots/widget-light.png) | ![设置-常规](docs/screenshots/settings-general.png) |
+| ![浅色浮窗](docs/screenshots/widget-light.png) | ![笔记](docs/screenshots/notes-light.png) |
 
-| 设置 · 滴答清单 | 设置 · 多端同步（截图即将补充） |
+| 笔记编辑（自动保存 + AI 整理） | AI 工作台（简报 / 拆解 / 录音纪要） |
 |---|---|
-| ![设置-滴答清单](docs/screenshots/settings-dida.png) | 见下方「多端同步」配置说明 |
+| ![笔记编辑](docs/screenshots/note-editor.png) | ![AI 工作台](docs/screenshots/ai-workbench.png) |
+
+| 设置 · 常规 | 设置 · AI 助手 |
+|---|---|
+| ![设置-常规](docs/screenshots/settings-general.png) | ![设置-AI助手](docs/screenshots/settings-ai.png) |
+
+| 设置 · 滴答清单 | 设置 · 多端同步 |
+|---|---|
+| ![设置-滴答清单](docs/screenshots/settings-dida.png) | ![设置-同步](docs/screenshots/settings-sync.png) |
 
 ---
 
@@ -167,6 +178,44 @@ npm run package -- --zip   # 额外生成 zip 方便拷贝分发
 - 不打扰：被工作筛选隐藏的任务、已完成 / 已删除的任务、改期后会按新时间重新计；
 - 关闭：设置 → 常规 → 到期提醒；系统层面（专注助手 / 勿扰）可能会拦截通知。
 
+### 五、笔记
+
+- 顶部切到「笔记」：底部输入框回车即建一条笔记并直接打开编辑；没填标题时取正文第一行当标题。
+- 编辑器里标题 / 正文自动保存（停止输入 600ms 后），列表按「置顶优先 → 最近修改」排序；`Esc` 保存并返回，`Ctrl+S` 立即保存。
+- 笔记随本地待办一起同步：`floatdo-sync.json` 里的 `notes` 字段与桌面端、手机端共用同一套 LWW 合并与墓碑删除语义；旧版同步文件没有 `notes` 字段也能无缝合并。
+- 「AI 整理」（需要先在 AI 助手页配置模型）：把当前笔记整理成带摘要和待办要点的 Markdown，并**另存为新笔记**（原文不会被改动）。
+
+### 六、AI 工作台
+
+打开「设置 → AI 助手」，任选服务商（OpenAI / DeepSeek / 通义千问 / Kimi / 智谱 / Groq / Ollama 本地模型 / 自定义 OpenAI 兼容接口），确认 Base URL 与模型名，填上自己的 API Key，点「测试连接」即可。API Key 用系统加密存在本机 `secrets.dat`，请求从这台电脑直发你填写的接口。
+
+浮窗顶部切到「AI」：
+
+| 指令 | 作用 |
+|---|---|
+| 今日简报 | 基于当前未完成待办、今天已完成、最近 6 篇笔记，生成今天最该先做的 3 件事、逾期/临期风险、时间安排建议 |
+| 本周小结 | 本周完成情况、仍需关注的事项、下周建议重点 |
+| 拆解任务 | 把最紧急的一条待办（逾期优先 → 优先级 → 到期日）拆成 3~6 个可执行步骤，勾选后「加入待办」 |
+| 录音纪要 | 选一段录音（或粘贴文字）→ 转写 → 整理摘要与决定 → 拆出带**负责人**和截止日期的行动项 → 一键加入待办 / 复制派发清单 |
+| 自由提问 | 输入框直接问，回答可「复制」或「存为笔记」 |
+
+**录音纪要**说明：
+
+- 转写走 OpenAI 兼容的 `POST {Base URL}/audio/transcriptions`（multipart 上传），所以需要服务商支持该接口：OpenAI 的 `whisper-1` / `gpt-4o-mini-transcribe`、Groq 的 `whisper-large-v3-turbo`、SiliconFlow、或者本地的 whisper.cpp / faster-whisper server（填本地 Base URL 即可）；在「设置 → AI 助手 → 语音转写模型」里填写转写模型名（OpenAI / Groq 预设会自动填好）。
+- 录音文件只在你点击「开始转写并分析」时上传到你配置的服务；单个文件上限 24 MB。转写完成后，转写稿会一起交给同一个 AI 服务整理纪要。
+- 行动项的负责人从转写内容里识别（「小王你来跟」「李四负责」等），识别不到就留空；加入待办后任务上会显示 `@负责人` 标签，同步到手机 / 另一台电脑也保留。
+- 「复制派发清单」会生成一段纯文本（会议标题、摘要、决定、按负责人排列的行动项与截止日期），可以直接贴到微信 / 钉钉 / 飞书群里布置工作。
+- 也可把会议记录 / 语音转出来的文字直接粘进文本框，跳过转写、只做纪要分析。
+
+### 七、手机 / 平板（安卓）
+
+`mobile/` 是一套零依赖的手机端页面（待办 + 笔记 + WebDAV / S3 同步），与桌面端共用 `floatdo-sync.json`：
+
+- **免安装（PWA）**：把 `mobile/` 部署到任意 HTTPS 静态站点（或 `npx serve mobile` 后配合内网穿透），Android Chrome 打开后「添加到主屏幕」，可离线打开。S3 / R2 需给存储桶配置 CORS 规则（见 [docs/ANDROID.md](docs/ANDROID.md)）。
+- **安卓 App（Capacitor 壳）**：`npm i -D @capacitor/cli @capacitor/android && npx cap add android && npx cap sync android && npx cap open android`，壳内网络请求走原生 `CapacitorHttp`，群晖 WebDAV 等不返回 CORS 头的服务也能直连。`capacitor.config.json` 已配置好。
+- 同步设置里选 WebDAV 或 S3 后点「测试连接」「立即同步」；手机端每有改动 3.5 秒后自动同步，打开时也会自动拉取。
+- 详细步骤、CORS 规则与当前验证状态见 **[docs/ANDROID.md](docs/ANDROID.md)**。
+
 ---
 
 ## 使用小贴士
@@ -198,20 +247,26 @@ npm run package -- --zip   # 额外生成 zip 方便拷贝分发
 floatdo/
 ├─ src/
 │  ├─ main/                   主进程
-│  │  ├─ main.js              窗口、托盘、快捷键、IPC、同步 / 滴答 / 提醒调度
-│  │  ├─ store.js             配置 / 数据 / 密钥（safeStorage）持久化与本地任务 CRUD
+│  │  ├─ main.js              窗口、托盘、快捷键、IPC、同步 / 滴答 / 提醒 / AI 调度
+│  │  ├─ store.js             配置 / 数据 / 密钥（safeStorage）持久化，本地待办与笔记 CRUD
+│  │  ├─ ai.js                OpenAI 兼容客户端：对话、录音转写、提示词与解析（拆解 / 简报 / 纪要 / 笔记整理）
 │  │  ├─ reminders.js         到期提醒的纯函数（窗口判定、去重、文案）
 │  │  ├─ dida/                滴答清单：OAuth、API 客户端、拉取、字段映射、筛选规则
-│  │  ├─ sync/                merge 合并引擎 + Folder / WebDAV / S3 / Google Drive 四种 Provider
+│  │  ├─ sync/                merge 合并引擎（待办 + 笔记）与 Folder / WebDAV / S3 / Google Drive 四种 Provider
 │  │  └─ util/                HTTP、日期、错误翻译、回环回调服务器
 │  ├─ preload/preload.js      contextBridge 暴露 window.floatdo（contextIsolation 开启）
 │  └─ renderer/
-│     ├─ widget/              浮窗（index.html / widget.css / widget.js）
-│     └─ settings/            设置窗（五个标签页：常规 / 滴答清单 / 工作筛选 / 多端同步 / 数据）
-├─ test/                      node:test 测试（筛选、合并、滴答映射与客户端、各同步 Provider、Google Drive、提醒、文件夹同步端到端）
+│     ├─ widget/              浮窗（待办 / 笔记 / AI 三视图）
+│     └─ settings/            设置窗（常规 / 滴答清单 / 工作筛选 / 多端同步 / AI 助手 / 数据）
+├─ mobile/                    手机 / 平板端（原生 HTML/CSS/JS 的 PWA，也是 Capacitor 的 webDir）
+│  ├─ index.html / mobile.css / app.js   待办、笔记、WebDAV 与 S3(R2) 同步（SigV4）
+│  ├─ core.js                 与桌面端一致的 LWW 合并 + 墓碑 + 快照格式
+│  └─ manifest.webmanifest / sw.js / icon.png
+├─ capacitor.config.json      安卓壳（Capacitor）配置：启用 CapacitorHttp 免跨域
+├─ test/                      node:test 测试（筛选、合并、滴答、四种同步、Google Drive、提醒、笔记、AI、负责人、移动端核心）
 ├─ scripts/                   图标生成、演示数据、打包、QA 截图辅助
 ├─ assets/                    图标
-├─ docs/                      参考项目调研、README 用截图
+├─ docs/                      参考项目调研 REFERENCES.md、安卓说明 ANDROID.md、README 用截图
 └─ .github/workflows/test.yml CI：push / PR 时运行 npm test
 ```
 
@@ -220,11 +275,11 @@ floatdo/
 ## 开发与测试
 
 ```bash
-npm test                         # 50 个测试
-node --test test/filter.test.js  # 只跑某一个文件
+npm test                         # 全部单元 / 端到端测试
+node --test test/ai.test.js      # 只跑某一个文件
 ```
 
-测试使用假的 `fetch` 与本地临时 HTTP 服务器（模拟 WebDAV / S3），不访问外网、不需要真实账号。
+测试使用假的 `fetch` 与本地临时 HTTP 服务器（模拟 WebDAV / S3），不访问外网、不需要真实账号；AI 与录音转写用假的 OpenAI 兼容响应验证请求构造与解析。
 `scripts/seed-demo.js` 可生成演示用数据目录（浮窗 QA 时用 `FLOATDO_DATA_DIR` 指向它）。
 
 ---
@@ -233,9 +288,29 @@ node --test test/filter.test.js  # 只跑某一个文件
 
 - 仅在 **Windows 11** 上实际验证过；代码按跨平台写，但 macOS / Linux 未测试。
 - 绿色版没有代码签名，首次运行时 Windows SmartScreen 可能提示「未知发布者」，选择「更多信息 → 仍要运行」即可。
-- 滴答任务在浮窗中不能编辑 / 删除 / 新建（开放 API 限制）；滴答免费账号的开放 API 配额与限制以滴答官方为准。
-- 滴答任务不会持久化到本地数据库（每次刷新以滴答为准），因此离线时只能看到上次拉取到的内容，已完成状态需联网才能回写。
+- **手机端**：`mobile/core.js` 的合并逻辑有单元测试，但 PWA 界面与 Capacitor 安卓工程**尚未在真机 / 模拟器上验证**（开发机缺少 Android SDK 34 与 Gradle，无法编译）。构建步骤与 CORS 说明见 [docs/ANDROID.md](docs/ANDROID.md)。
+- **AI 能力依赖你的模型服务**：浮签只负责构造提示词与解析 JSON，输出质量取决于所选模型；不支持 `/audio/transcriptions` 的服务商无法使用「录音纪要」的转写步骤（可直接粘贴会议文字）。
+- 录音转写单文件上限 24 MB（约 25–50 分钟录音，取决于码率）；更长的会议请先压缩或分段。
+- 滴答任务在浮窗中不能编辑 / 删除 / 新建（开放 API 限制）；滴答任务不会持久化到本地数据库，离线时只能看到上次拉取到的内容，已完成状态需联网才能回写。
+- 本地待办目前只有「日期」没有「具体时刻」，所以到期提醒只覆盖滴答里带时刻的任务。
 - 浮窗不支持多开；同一数据目录只允许一个实例运行（第二次启动会唤起已有窗口）。
+
+---
+
+## 路线图（作为一个"工作台"还缺什么）
+
+已经有的：待办（本地 + 滴答镜像）、笔记、工作筛选、多端同步、AI 助手（简报 / 拆解 / 整理 / 对话）、录音转写与会议纪要、任务负责人、到期提醒、手机端。
+
+还值得继续补的（按价值排序）：
+
+1. **本地待办的"具体时刻"与提醒**：目前本地任务只有日期，滴答里带时刻的任务才有到期通知；给本地任务加时刻后，提醒、排序、「今天 14:00」标签都会更完整。
+2. **全文搜索**：待办 + 笔记 + 同步进来的内容，一个搜索框（`Ctrl+K`）直达。
+3. **已完成归档视图**：现在只能看到「今日已完成」，历史完成项在同步文件里保留 30 天后清理，可以做一个按周查看的归档页。
+4. **派发渠道**：「复制派发清单」之外，直接发到企业微信 / 钉钉 / 飞书群机器人或生成邮件草稿。
+5. **子任务与清单分组**：本地任务增加分组 / 标签 / 父子层级，配合工作筛选做"项目视图"。
+6. **AI 语音实时转写与说话人区分**：当前是上传录音文件后整体转写；接入带 diarization 的服务可以区分"谁说了什么"。
+7. **安卓端产物**：本仓库提供 PWA 与 Capacitor 配置，但 APK 需要在装有 Android SDK 34+ 的机器上构建（见 docs/ANDROID.md）；后续可在 GitHub Actions 里加一条 Android 构建工作流并发布 Release。
+8. **每日自动备份**：定期把 `data.json` 另存一份可读副本（JSON / Markdown），误删或同步冲突时好恢复。
 
 ---
 

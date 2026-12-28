@@ -36,6 +36,9 @@ contextBridge.exposeInMainWorld('floatdo', {
     breakdown: (payload) => invoke('ai:breakdown', payload),
     polish: (payload) => invoke('ai:polish', payload),
     test: () => invoke('ai:test'),
+    audioPick: () => invoke('ai:audioPick'),
+    transcribe: (payload) => invoke('ai:transcribe', payload),
+    meeting: (payload) => invoke('ai:meeting', payload),
   },
 
   // config

@@ -76,7 +76,6 @@
     pill: $('pill'),
     pillText: $('pillText'),
     btnExpand: $('btnExpand'),
-    dateLabel: $('dateLabel'),
     modeSeg: $('modeSeg'),
     notesBar: $('notesBar'),
     notesHint: $('notesHint'),
@@ -137,6 +136,7 @@
     aiMessages: [],
     aiBusy: false,
     aiStick: true,
+    meeting: null,
   };
 
   // ---------------------------------------------------------------------
@@ -277,7 +277,6 @@
     const todayS = todayStr();
     const now = Date.now();
 
-    els.dateLabel.textContent = fmtHeaderDate(new Date());
     els.quickAdd.placeholder =
       view === 'notes' ? '记一条笔记，回车保存' : view === 'ai' ? '问 AI：今天先做什么？' : '添加工作待办，回车保存';
     els.btnAdd.innerHTML = svg(view === 'ai' ? 'send' : 'plus', 15, 2.3);
@@ -388,6 +387,7 @@
   }
 
   function renderNotesView(todayS, now) {
+    els.footnote.textContent = '';
     const notes = state.notes || [];
     els.notesHint.textContent = notes.length ? `共 ${notes.length} 篇` : '';
     els.notesBar.hidden = false;
@@ -512,6 +512,7 @@
   }
 
   function renderAiView() {
+    els.footnote.textContent = '';
     els.notesBar.hidden = true;
     els.aiBar.hidden = false;
     els.noteEditor.hidden = true;
@@ -531,12 +532,14 @@
         chip('今日简报', '根据当前待办与笔记生成今日工作简报', () => runAi('brief')),
         chip('本周小结', '总结本周完成情况与下周重点', () => runAi('weekly')),
         chip('拆解任务', '把最紧急的一条待办拆成可执行步骤', () => runAi('breakdown')),
+        chip('录音纪要', '上传会议录音：转写 → 纪要 → 拆解行动项并标好负责人', () => openMeeting()),
       );
-      if (ui.aiMessages.length) {
+      if (ui.aiMessages.length || ui.meeting) {
         chips.append(
           chip('清空', '清空当前对话记录', () => {
-            if (ui.aiBusy) return;
+            if (ui.aiBusy || (ui.meeting && ui.meeting.stage === 'busy')) return;
             ui.aiMessages = [];
+            ui.meeting = null;
             render();
           }),
         );
@@ -544,7 +547,9 @@
     }
     wrap.append(chips);
 
-    if (!ai.ready) {
+    if (ui.meeting) {
+      wrap.append(renderMeetingPanel());
+    } else if (!ai.ready) {
       wrap.append(renderAiSetup());
     } else if (!ui.aiMessages.length) {
       wrap.append(
@@ -559,17 +564,230 @@
     }
 
     for (const m of ui.aiMessages) wrap.append(renderAiMessage(m));
-    if (ui.aiBusy) {
+    const meetBusyText = ui.meeting && ui.meeting.stage === 'busy' ? ui.meeting.busyText : '';
+    if (ui.aiBusy || meetBusyText) {
       wrap.append(
         h(
           'div',
           { class: 'ai-msg assistant' },
-          h('div', { class: 'ai-bubble' }, h('span', { class: 'ai-typing' }, h('i'), h('i'), h('i')), h('span', { class: 'ai-thinking' }, 'AI 正在思考…')),
+          h('div', { class: 'ai-bubble' }, h('span', { class: 'ai-typing' }, h('i'), h('i'), h('i')), h('span', { class: 'ai-thinking' }, meetBusyText || 'AI 正在思考…')),
         ),
       );
     }
     els.list.append(wrap);
     els.list.scrollTop = ui.aiStick ? els.list.scrollHeight : prevScroll;
+  }
+
+  // ---------------------------------------------------------------------
+  // 录音 → 转写 → 纪要 → 任务布置
+  // ---------------------------------------------------------------------
+  function openMeeting() {
+    if (!aiReady()) {
+      showToast('尚未配置 AI 助手，请先到设置里填写接口与 API Key', 'info', 2800);
+      api.openSettings('ai');
+      return;
+    }
+    ui.meeting = { stage: 'input', filePath: '', fileName: '', text: '', busyText: '' };
+    ui.aiStick = true;
+    render();
+  }
+
+  async function pickAudio() {
+    if (!ui.meeting || ui.meeting.stage === 'busy') return;
+    try {
+      const res = await api.ai.audioPick();
+      if (res && res.ok && !res.canceled && ui.meeting) {
+        ui.meeting.filePath = res.path;
+        ui.meeting.fileName = res.name || String(res.path).split(/[\\/]/).pop();
+        render();
+      }
+    } catch (err) {
+      showToast('无法打开文件选择框', 'error', 2400);
+    }
+  }
+
+  function renderMeetingPanel() {
+    const m = ui.meeting;
+    const busy = m.stage === 'busy';
+    const panel = h('div', { class: 'meet-panel' });
+    panel.append(
+      h('div', { class: 'meet-title' }, '录音 → 转写 → 纪要 → 布置'),
+      h('div', { class: 'meet-sub' }, '选一段会议 / 通话录音（或把文字粘在下面）。AI 会转写成文字、整理纪要与决定，并把行动项拆成待办、标出负责人和截止日期。'),
+    );
+
+    const nameSpan = h('span', { class: `meet-file-name${m.fileName ? '' : ' muted'}` }, m.fileName || '支持 mp3 / m4a / wav / ogg / webm / mp4，≤ 24 MB');
+    const pickBtn = h('button', { class: 'meet-chip-btn', disabled: busy, onclick: pickAudio }, m.fileName ? '重新选择' : '选择录音文件');
+    const fileRow = h('div', { class: 'meet-file-row' }, pickBtn, nameSpan);
+
+    const startBtn = h('button', { class: 'ai-add-btn meet-start', onclick: runMeeting }, '开始转写并分析');
+    const cancelBtn = h('button', { class: 'ai-act', onclick: () => { if (busy) return; ui.meeting = null; render(); } }, '取消');
+    const ta = h('textarea', {
+      class: 'meet-text',
+      rows: 3,
+      placeholder: '没有录音也可以把会议文字粘贴到这里…',
+      disabled: busy,
+      oninput: (e) => {
+        if (ui.meeting) ui.meeting.text = e.target.value;
+        refreshStart();
+      },
+    });
+    ta.value = m.text || '';
+    const refreshStart = () => {
+      startBtn.disabled = busy || !(m.filePath || String((ui.meeting && ui.meeting.text) || '').trim());
+      pickBtn.disabled = busy;
+      cancelBtn.disabled = busy;
+    };
+    refreshStart();
+    panel.append(fileRow, ta, h('div', { class: 'meet-actions' }, startBtn, cancelBtn));
+    return panel;
+  }
+
+  async function runMeeting() {
+    if (!ui.meeting || ui.meeting.stage === 'busy') return;
+    const m = ui.meeting;
+    const typed = String(m.text || '').trim();
+    if (!m.filePath && !typed) {
+      showToast('先选择一段录音，或把会议文字粘贴进来', 'info', 2200);
+      return;
+    }
+    ui.aiStick = true;
+    let transcript = typed;
+    try {
+      if (m.filePath) {
+        m.stage = 'busy';
+        m.busyText = '正在转写录音…（取决于录音时长，可能需要几十秒）';
+        render();
+        const tr = await api.ai.transcribe({ path: m.filePath });
+        if (!tr || !tr.ok) throw new Error((tr && tr.error) || '录音转写失败');
+        transcript = String(tr.text || '').trim();
+      }
+      m.stage = 'busy';
+      m.busyText = '正在整理纪要，并拆解行动项和负责人…';
+      render();
+      const mr = await api.ai.meeting({ transcript });
+      if (!mr || !mr.ok) throw new Error((mr && mr.error) || '会议分析失败');
+      const meeting = mr.meeting || {};
+      ui.aiMessages.push({ role: 'user', content: m.filePath ? `🎙 会议录音「${m.fileName}」` : '📝 会议文字记录' });
+      ui.aiMessages.push({
+        role: 'assistant',
+        kind: 'meeting',
+        meeting,
+        transcript: mr.transcript || transcript,
+        items: (meeting.actions || []).map((a) => ({ ...a, checked: true })),
+        adding: false,
+        added: 0,
+      });
+      ui.meeting = null;
+      render();
+    } catch (err) {
+      if (ui.meeting) {
+        ui.meeting.stage = 'input';
+        ui.meeting.busyText = '';
+        if (!ui.meeting.text && transcript && !ui.meeting.filePath) ui.meeting.text = transcript;
+      }
+      showToast((err && err.message) || '处理失败', 'error', 4200);
+      render();
+    }
+  }
+
+  function meetingDispatchText(mt) {
+    const lines = [`【会议派发】${mt.title || '会议纪要'}`];
+    if (mt.summary) lines.push(mt.summary);
+    if (mt.decisions && mt.decisions.length) {
+      lines.push('');
+      for (const d of mt.decisions) lines.push(`· 决定：${d}`);
+    }
+    const acts = mt.actions || [];
+    if (acts.length) {
+      lines.push('');
+      acts.forEach((a, i) => {
+        const who = a.assignee ? `${a.assignee}：` : '';
+        const bits = [];
+        if (a.due) bits.push(`截止 ${a.due}`);
+        if (a.priority >= 2) bits.push(a.priority >= 3 ? '高优先级' : '中优先级');
+        lines.push(`${i + 1}. ${who}${a.title}${bits.length ? `（${bits.join('，')}）` : ''}`);
+      });
+    }
+    return lines.join('\n');
+  }
+
+  function renderMeetingMessage(m) {
+    const mt = m.meeting || {};
+    const bubble = h('div', { class: 'ai-bubble ai-meeting' });
+    bubble.append(h('div', { class: 'meet-res-title' }, mt.title || '会议纪要'));
+    if (mt.summary) bubble.append(h('p', { class: 'ai-p' }, mt.summary));
+    if (mt.decisions && mt.decisions.length) {
+      bubble.append(h('div', { class: 'ai-h' }, '决定 / 结论'));
+      const ul = h('ul', { class: 'ai-list' });
+      for (const d of mt.decisions) ul.append(h('li', {}, d));
+      bubble.append(ul);
+    }
+    if (m.items && m.items.length) {
+      bubble.append(h('div', { class: 'ai-h' }, `行动项 ${m.items.length} 条（勾选后加入待办，自动带负责人）`));
+      const steps = h('div', { class: 'ai-steps' });
+      const addBtn = h('button', { class: 'ai-add-btn' }, '加入待办');
+      const copyBtn = h('button', { class: 'ai-act', onclick: async () => { await api.copyText(meetingDispatchText(mt)); showToast('已复制派发清单，可直接发给同事', 'success', 2400); } }, '复制派发清单');
+      const refresh = () => {
+        if (m.added) {
+          addBtn.disabled = true;
+          addBtn.textContent = `已加入 ${m.added} 条待办`;
+        } else if (m.adding) {
+          addBtn.disabled = true;
+          addBtn.textContent = '正在加入…';
+        } else {
+          addBtn.disabled = false;
+          addBtn.textContent = `加入待办（${m.items.filter((x) => x.checked).length}）`;
+        }
+      };
+      addBtn.addEventListener('click', async () => {
+        if (m.adding || m.added) return;
+        const picked = m.items.filter((x) => x.checked && x.title);
+        if (!picked.length) {
+          showToast('先勾选要加入待办的行动项', 'info', 1800);
+          return;
+        }
+        m.adding = true;
+        refresh();
+        let n = 0;
+        for (const it of picked) {
+          const res = await api.taskAdd({ title: it.title, due: it.due || null, priority: it.priority || 0, assignee: it.assignee || '' });
+          if (res && res.ok) n++;
+        }
+        m.adding = false;
+        m.added = n;
+        refresh();
+        if (n) showToast(`已把 ${n} 条行动项加入待办（带负责人和截止日期）`, 'success', 2600);
+      });
+      m.items.forEach((it) => {
+        const cb = h('input', {
+          type: 'checkbox',
+          onchange: (e) => {
+            it.checked = e.target.checked;
+            row.classList.toggle('off', !it.checked);
+            refresh();
+          },
+        });
+        cb.checked = !!it.checked;
+        const parts = [cb, h('span', { class: 'ai-step-title' }, it.title)];
+        if (it.assignee) parts.push(h('span', { class: 'ai-step-who' }, `@${it.assignee}`));
+        if (it.due) parts.push(h('span', { class: 'ai-step-meta' }, it.due.slice(5)));
+        if (it.priority >= 2) parts.push(h('span', { class: 'ai-step-meta' }, it.priority >= 3 ? '高' : '中'));
+        const row = h('label', { class: `ai-step${it.checked ? '' : ' off'}` }, ...parts);
+        steps.append(row);
+      });
+      refresh();
+      bubble.append(steps, h('div', { class: 'meet-btn-row' }, addBtn, copyBtn));
+    } else if (mt.summary || (mt.decisions && mt.decisions.length)) {
+      bubble.append(
+        h('div', { class: 'meet-btn-row' }, h('button', { class: 'ai-act', onclick: () => saveAiAsNote({ content: meetingDispatchText(mt) }) }, '存为笔记')),
+      );
+    }
+    if (m.transcript) {
+      const det = h('details', { class: 'ai-transcript' });
+      det.append(h('summary', {}, `查看转写稿（${String(m.transcript).length} 字）`), h('pre', {}, m.transcript));
+      bubble.append(det);
+    }
+    return h('div', { class: 'ai-msg assistant' }, bubble);
   }
 
   function renderAiSetup() {
@@ -660,6 +878,7 @@
       );
     }
     if (m.kind === 'breakdown') return renderBreakdownMessage(m);
+    if (m.kind === 'meeting') return renderMeetingMessage(m);
     const bubble = h('div', { class: 'ai-bubble' });
     bubble.append(renderRich(m.content));
     return h(
@@ -968,6 +1187,7 @@
 
     const metas = [];
     if (meta) metas.push(h('span', { class: `meta-due ${meta.cls || ''}` }, meta.label));
+    if (task.assignee) metas.push(h('span', { class: 'meta-assignee', title: `负责人：${task.assignee}` }, `@${task.assignee}`));
     if (task.source === 'dida' && task.listName) {
       const dot = h('i');
       dot.style.background = task.listColor || '#8A8F98';
@@ -1057,6 +1277,23 @@
       if (v === d.priority) o.selected = true;
       sel.append(o);
     }
+    const assignee = h('input', {
+      type: 'text',
+      value: d.assignee || '',
+      placeholder: '负责人（可选）',
+      maxlength: 40,
+      class: 'editor-assignee',
+      oninput: (e) => {
+        d.assignee = e.target.value;
+      },
+      onkeydown: (e) => {
+        if (e.isComposing || e.keyCode === 229) return;
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          saveEdit(task.id);
+        }
+      },
+    });
     const actions = h(
       'div',
       { class: 'editor-actions' },
@@ -1064,7 +1301,7 @@
       h('button', { class: 'btn btn-ghost', onclick: cancelEdit }, '取消'),
       h('button', { class: 'btn btn-primary', onclick: () => saveEdit(task.id) }, '保存'),
     );
-    return h('div', { class: 'editor' }, title, h('div', { class: 'editor-row' }, date, sel), actions);
+    return h('div', { class: 'editor' }, title, h('div', { class: 'editor-row' }, date, sel), assignee, actions);
   }
 
   function renderDoneSection() {
@@ -1119,8 +1356,11 @@
 
   function renderFootnote() {
     els.footnote.textContent = '';
+    // 标题栏留给「待办 / 笔记 / AI」切换，日期放在底部注脚里
+    els.footnote.append(h('span', { class: 'fn-date' }, fmtHeaderDate(new Date())));
     const d = state.dida;
     if ((d.needsAuth || (d.hasToken && !d.connected)) && state.tasks.length > 0) {
+      els.footnote.append(h('span', { class: 'fn-sep' }, '·'));
       els.footnote.append(
         h('span', { class: 'fn-dot danger' }),
         h('span', { class: 'fn-text' }, '滴答清单授权已失效'),
@@ -1129,6 +1369,7 @@
       return;
     }
     if (d.lastError && d.hasToken && d.connected) {
+      els.footnote.append(h('span', { class: 'fn-sep' }, '·'));
       els.footnote.append(
         h('span', { class: 'fn-dot danger' }),
         h('span', { class: 'fn-text', title: d.lastError }, `滴答清单刷新失败：${d.lastError}`),
@@ -1137,6 +1378,7 @@
       return;
     }
     if (state.hiddenCount > 0) {
+      els.footnote.append(h('span', { class: 'fn-sep' }, '·'));
       els.footnote.append(
         h('span', { class: 'fn-text' }, `已按工作筛选隐藏 ${state.hiddenCount} 项`),
         fnBtn('查看筛选', () => api.openSettings('filter')),
@@ -1226,7 +1468,7 @@
   function startEdit(task) {
     if (ui.editingId === task.id) return;
     ui.editingId = task.id;
-    ui.editDraft = { title: task.title, due: task.due || '', priority: task.priority || 0 };
+    ui.editDraft = { title: task.title, due: task.due || '', priority: task.priority || 0, assignee: task.assignee || '' };
     render();
   }
 
@@ -1244,7 +1486,7 @@
       showToast('任务内容不能为空', 'error', 2000);
       return;
     }
-    const res = await api.taskUpdate(id, { title, due: d.due || null, priority: d.priority });
+    const res = await api.taskUpdate(id, { title, due: d.due || null, priority: d.priority, assignee: (d.assignee || '').trim() });
     if (!res.ok) {
       showToast(res.error || '保存失败', 'error', 3000);
       return;

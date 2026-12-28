@@ -9,13 +9,14 @@ const { parseDateStr, todayStr } = require('./util/dates');
 
 /** 常见 OpenAI 兼容服务预设（设置页用来一键填充 Base URL 与默认模型） */
 const AI_PRESETS = {
-  openai: { label: 'OpenAI', baseUrl: 'https://api.openai.com/v1', model: 'gpt-4o-mini' },
-  deepseek: { label: 'DeepSeek', baseUrl: 'https://api.deepseek.com/v1', model: 'deepseek-chat' },
-  dashscope: { label: '通义千问（阿里云百炼）', baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1', model: 'qwen-plus' },
-  moonshot: { label: 'Kimi（月之暗面）', baseUrl: 'https://api.moonshot.cn/v1', model: 'moonshot-v1-8k' },
-  zhipu: { label: '智谱 GLM', baseUrl: 'https://open.bigmodel.cn/api/paas/v4', model: 'glm-4-flash' },
-  ollama: { label: 'Ollama 本地模型', baseUrl: 'http://127.0.0.1:11434/v1', model: 'qwen2.5:7b' },
-  custom: { label: '自定义（OpenAI 兼容）', baseUrl: '', model: '' },
+  openai: { label: 'OpenAI', baseUrl: 'https://api.openai.com/v1', model: 'gpt-4o-mini', transcribeModel: 'whisper-1' },
+  deepseek: { label: 'DeepSeek', baseUrl: 'https://api.deepseek.com/v1', model: 'deepseek-chat', transcribeModel: '' },
+  dashscope: { label: '通义千问（阿里云百炼）', baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1', model: 'qwen-plus', transcribeModel: '' },
+  moonshot: { label: 'Kimi（月之暗面）', baseUrl: 'https://api.moonshot.cn/v1', model: 'moonshot-v1-8k', transcribeModel: '' },
+  zhipu: { label: '智谱 GLM', baseUrl: 'https://open.bigmodel.cn/api/paas/v4', model: 'glm-4-flash', transcribeModel: '' },
+  ollama: { label: 'Ollama 本地模型', baseUrl: 'http://127.0.0.1:11434/v1', model: 'qwen2.5:7b', transcribeModel: '' },
+  groq: { label: 'Groq（含 Whisper 转写）', baseUrl: 'https://api.groq.com/openai/v1', model: 'llama-3.3-70b-versatile', transcribeModel: 'whisper-large-v3-turbo' },
+  custom: { label: '自定义（OpenAI 兼容）', baseUrl: '', model: '', transcribeModel: '' },
 };
 
 class AiError extends Error {
@@ -247,6 +248,138 @@ function titleFromReply(text) {
   return line.slice(0, 30) || 'AI 输出';
 }
 
+// ---------------------------------------------------------------------------
+// 录音转写（OpenAI 兼容 /audio/transcriptions）+ 会议纪要 / 任务布置
+// ---------------------------------------------------------------------------
+
+function mimeForFile(filePath) {
+  const ext = String(filePath || '').toLowerCase().split('.').pop();
+  const map = {
+    mp3: 'audio/mpeg', m4a: 'audio/mp4', mp4: 'audio/mp4', wav: 'audio/wav', ogg: 'audio/ogg', oga: 'audio/ogg',
+    webm: 'audio/webm', flac: 'audio/flac', aac: 'audio/aac', amr: 'audio/amr', opus: 'audio/opus',
+  };
+  return map[ext] || 'application/octet-stream';
+}
+
+/**
+ * 把本地录音文件发给 OpenAI 兼容的 /audio/transcriptions 接口转成文字。
+ * 支持 OpenAI whisper-1 / gpt-4o-transcribe、Groq whisper、SiliconFlow、本地 whisper.cpp / faster-whisper server 等。
+ */
+async function transcribe({ baseUrl, apiKey, model, filePath, language = 'zh', timeoutMs = 180000, fetchImpl } = {}) {
+  const fsp = require('node:fs/promises');
+  const path = require('node:path');
+  const doFetch = fetchImpl || globalThis.fetch;
+  const b = normalizeBaseUrl(baseUrl);
+  const url = /\/audio\/transcriptions$/i.test(b) ? b : `${b}/audio/transcriptions`;
+  const m = String(model == null ? '' : model).trim();
+  if (!m) throw new AiError('还没有填写语音转写模型：请到「设置 → AI 助手」填写转写模型（如 whisper-1 / whisper-large-v3-turbo / gpt-4o-mini-transcribe）');
+  if (!filePath) throw new AiError('请先选择一段录音文件');
+  let buf;
+  try {
+    buf = await fsp.readFile(filePath);
+  } catch {
+    throw new AiError(`读不到录音文件：${path.basename(String(filePath))}`);
+  }
+  if (!buf.length) throw new AiError('录音文件是空的');
+  if (buf.length > 24 * 1024 * 1024) throw new AiError('录音文件超过 24 MB，请压缩或切成小段后再试');
+
+  const form = new FormData();
+  form.append('file', new Blob([buf], { type: mimeForFile(filePath) }), path.basename(String(filePath)));
+  form.append('model', m);
+  if (language) form.append('language', language);
+  form.append('response_format', 'json');
+  const headers = {};
+  if (apiKey) headers.authorization = `Bearer ${apiKey}`;
+
+  let res;
+  try {
+    const signal = typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(Math.max(10000, Number(timeoutMs) || 180000)) : undefined;
+    res = await doFetch(url, { method: 'POST', headers, body: form, signal });
+  } catch (err) {
+    const name = err && err.name;
+    if (name === 'TimeoutError' || name === 'AbortError') throw new AiError('转写超时了：录音较长时请稍后重试，或换一个更快的转写服务');
+    throw new AiError('无法连接转写服务：请检查网络和接口地址（Base URL）是否正确');
+  }
+  let text = '';
+  try {
+    text = await res.text();
+  } catch {
+    text = '';
+  }
+  let data = null;
+  try {
+    data = text ? JSON.parse(text) : null;
+  } catch {
+    data = null;
+  }
+  if (!res.ok) throw new AiError(explainStatus(res.status, data, text), `ai_http_${res.status}`);
+  const out = data && (typeof data.text === 'string' ? data.text : typeof data.result === 'string' ? data.result : typeof data.transcript === 'string' ? data.transcript : null);
+  if (out == null) throw new AiError('转写服务返回了无法识别的内容（需要是 OpenAI /audio/transcriptions 兼容接口）');
+  return { text: out.trim(), model: (data && data.model) || m };
+}
+
+const MEETING_SYSTEM_TEMPLATE =
+  '你是会议纪要助手。根据用户的录音转写稿（可能有口语、错别字和语音识别误差，请合理纠正）输出一个 JSON 对象，不要输出任何解释、前后缀或 Markdown 代码块标记。JSON 结构：{"title":"会议主题（12 字以内）","summary":"3~5 句话的会议摘要","decisions":["明确的决定或结论，1~5 条"],"actions":[{"title":"可立即执行的待办（不超过 40 字，动词开头）","assignee":"负责人姓名或称呼，没提到就填空字符串","due":"YYYY-MM-DD 或 null","priority":0-3}]}。要求：actions 只提取明确要做的下一步行动，3~8 条；负责人从转写里识别（如「小王你来跟」「@张三」「李四负责」），没提到就留空字符串；due 能推断出日期就写具体日期（今天是 TODAY，明天是 TOMORROW），推断不出填 null；priority 3 最高、0 普通。';
+
+function buildMeetingMessages(transcript, ctx = {}) {
+  const today = ctx.today || todayStr();
+  const d = new Date();
+  d.setDate(d.getDate() + 1);
+  const pad2 = (n) => String(n).padStart(2, '0');
+  const tomorrow = `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+  const sys = MEETING_SYSTEM_TEMPLATE.replace('TODAY', today).replace('TOMORROW', tomorrow);
+  const body = String(transcript == null ? '' : transcript).trim().slice(0, 20000);
+  return [
+    { role: 'system', content: sys },
+    { role: 'user', content: `以下是 ${today} 的会议录音转写稿：\n\n${body}` },
+  ];
+}
+
+/** 解析会议纪要 JSON（容忍 ```json 代码块、前后废话、缺字段、坏日期/优先级） */
+function parseMeeting(text) {
+  let s = String(text == null ? '' : text).trim();
+  s = s.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
+  let obj = null;
+  const candidates = [];
+  const a = s.indexOf('{');
+  const b = s.lastIndexOf('}');
+  if (a !== -1 && b > a) candidates.push(s.slice(a, b + 1));
+  candidates.push(s);
+  for (const c of candidates) {
+    try {
+      const v = JSON.parse(c);
+      if (v && typeof v === 'object' && !Array.isArray(v)) {
+        obj = v;
+        break;
+      }
+    } catch {
+      /* try next */
+    }
+  }
+  if (!obj) return null;
+  const clean = (v, max) => String(v == null ? '' : v).replace(/\s+/g, ' ').trim().slice(0, max);
+  const rawActions = Array.isArray(obj.actions) ? obj.actions : Array.isArray(obj.tasks) ? obj.tasks : Array.isArray(obj.todos) ? obj.todos : [];
+  const actions = [];
+  for (const raw of rawActions) {
+    if (!raw) continue;
+    const item = typeof raw === 'string' ? { title: raw } : raw;
+    if (typeof item !== 'object') continue;
+    const title = clean(item.title != null ? item.title : item.task != null ? item.task : item.content, 120);
+    if (!title) continue;
+    const assignee = clean(item.assignee != null ? item.assignee : item.owner != null ? item.owner : item.who, 40);
+    const due = typeof item.due === 'string' && parseDateStr(item.due.trim()) ? item.due.trim() : null;
+    let priority = Number(item.priority);
+    if (![0, 1, 2, 3].includes(priority)) priority = 0;
+    actions.push({ title, assignee, due, priority });
+    if (actions.length >= 10) break;
+  }
+  const decisions = (Array.isArray(obj.decisions) ? obj.decisions : []).map((x) => clean(x, 160)).filter(Boolean).slice(0, 6);
+  const title = clean(obj.title, 40);
+  const summary = clean(obj.summary != null ? obj.summary : obj.abstract, 600);
+  if (!title && !summary && !actions.length && !decisions.length) return null;
+  return { title: title || '会议纪要', summary, decisions, actions };
+}
+
 module.exports = {
   AI_PRESETS,
   AiError,
@@ -254,12 +387,16 @@ module.exports = {
   chatCompletionsUrl,
   explainStatus,
   chat,
+  mimeForFile,
+  transcribe,
   contextToText,
   buildChatMessages,
   buildBriefMessages,
   buildBreakdownMessages,
   buildPolishMessages,
+  buildMeetingMessages,
   parseBreakdown,
+  parseMeeting,
   titleFromReply,
   BRIEF_PROMPT,
   WEEKLY_PROMPT,

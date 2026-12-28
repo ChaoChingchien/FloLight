@@ -1,0 +1,20 @@
+{
+  "name": "浮签 FloatDo",
+  "short_name": "浮签",
+  "description": "手机端的浮签：待办与笔记，与桌面端通过 WebDAV / S3 同步",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#f6f2ea",
+  "theme_color": "#faf8f4",
+  "lang": "zh-CN",
+  "icons": [
+    {
+      "src": "icon.png",
+      "sizes": "256x256",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}

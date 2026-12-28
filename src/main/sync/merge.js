@@ -16,6 +16,7 @@ function normalizeTask(raw) {
     doneAt: raw.doneAt == null ? null : num(raw.doneAt, null),
     due: parseDateStr(raw.due) ? raw.due : null,
     priority: [0, 1, 2, 3].includes(raw.priority) ? raw.priority : 0,
+    assignee: typeof raw.assignee === 'string' ? raw.assignee.trim().slice(0, 40) : '',
     createdAt: num(raw.createdAt),
     updatedAt: num(raw.updatedAt),
     deleted: !!raw.deleted,
@@ -109,7 +110,7 @@ function mergeTasks(localTasks = [], remoteTasks = []) {
         tookRemote = true;
       } else {
         out.push(l);
-        if (lu > ru || l.deleted !== r.deleted || l.done !== r.done || l.title !== r.title || l.due !== r.due || l.priority !== r.priority) {
+        if (lu > ru || l.deleted !== r.deleted || l.done !== r.done || l.title !== r.title || l.due !== r.due || l.priority !== r.priority || l.assignee !== r.assignee) {
           localNeedsPush = true;
         }
       }

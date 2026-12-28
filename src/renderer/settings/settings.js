@@ -1014,6 +1014,7 @@
     setSelectValue(sel, a.provider || 'openai');
     setValue($('aiBaseUrl'), a.baseUrl || '');
     setValue($('aiModel'), a.model || '');
+    setValue($('aiTranscribeModel'), a.transcribeModel || '');
     const kh = $('aiKeyHint');
     if (a.hasKey) {
       kh.textContent = `API Key 已加密保存在本机${state.secureStorage ? '（系统加密存储）' : ''}；留空表示保持不变，输入新的会覆盖。`;
@@ -1033,6 +1034,7 @@
       provider: $('aiProvider').value,
       baseUrl: $('aiBaseUrl').value.trim(),
       model: $('aiModel').value.trim(),
+      transcribeModel: $('aiTranscribeModel').value.trim(),
       apiKey: $('aiApiKey').value.trim(),
     };
   }
@@ -1054,7 +1056,7 @@
       $('aiModel').focus();
       return { ok: false };
     }
-    for (const [k, v] of [['ai.provider', f.provider], ['ai.baseUrl', f.baseUrl], ['ai.model', f.model]]) {
+    for (const [k, v] of [['ai.provider', f.provider], ['ai.baseUrl', f.baseUrl], ['ai.model', f.model], ['ai.transcribeModel', f.transcribeModel]]) {
       const r = await call(api.configSet(k, v), { silent });
       if (!r.ok) return r;
     }
@@ -1062,7 +1064,7 @@
       const r = await call(api.secretSet('ai.apiKey', f.apiKey), { silent });
       if (!r.ok) return r;
     }
-    for (const id of ['aiBaseUrl', 'aiModel', 'aiApiKey']) delete $(id).dataset.dirty;
+    for (const id of ['aiBaseUrl', 'aiModel', 'aiTranscribeModel', 'aiApiKey']) delete $(id).dataset.dirty;
     $('aiApiKey').value = '';
     if (!silent) showToast('已保存 AI 配置', 'success', 2000);
     return { ok: true };
@@ -1075,8 +1077,10 @@
       if (p && p.baseUrl) {
         setValue($('aiBaseUrl'), p.baseUrl, true);
         setValue($('aiModel'), p.model, true);
+        setValue($('aiTranscribeModel'), p.transcribeModel || '', true);
         delete $('aiBaseUrl').dataset.dirty;
         delete $('aiModel').dataset.dirty;
+        delete $('aiTranscribeModel').dataset.dirty;
         $('aiResult').textContent = '';
       }
     });

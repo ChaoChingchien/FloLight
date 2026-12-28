@@ -44,18 +44,27 @@ async function main() {
     asar: true,
     overwrite: true,
     prune: true,
-    // 只带运行必需的文件，测试 / 文档 / 本地 QA 产物不进包
+    // 只带运行必需的文件，测试 / 文档 / 开发依赖 / 本地 QA 产物不进包
     ignore: [
       /^\/dist($|\/)/,
       /^\/\.qa($|\/)/,
       /^\/\.workbuddy($|\/)/,
       /^\/\.github($|\/)/,
+      /^\/\.git($|\/)/,
       /^\/docs($|\/)/,
+      /^\/mobile($|\/)/,
+      /^\/capacitor\.config\.json$/,
       /^\/test($|\/)/,
       /^\/scripts($|\/)/,
+      /^\/\.task-.*$/,
       /^\/README\.md$/,
       /^\/LICENSE$/,
       /^\/\.gitignore$/,
+      /^\/package-lock\.json$/,
+      // 开发依赖（Electron 运行时本体与打包工具链）不复制进 resources/app，避免白白拷贝几百 MB
+      /^\/node_modules\/\.bin($|\/)/,
+      /^\/node_modules\/electron($|\/)/,
+      /^\/node_modules\/@electron($|\/)/,
     ],
     win32metadata: {
       CompanyName: appName,

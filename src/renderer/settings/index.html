@@ -557,6 +557,11 @@
               <input class="input mono" id="aiModel" placeholder="gpt-4o-mini" spellcheck="false" autocomplete="off" />
             </div>
             <div class="field">
+              <div class="field-label">语音转写模型（「录音纪要」用到，可选）</div>
+              <input class="input mono" id="aiTranscribeModel" placeholder="whisper-1" spellcheck="false" autocomplete="off" />
+              <div class="field-hint">需要服务商支持 <span class="mono">/audio/transcriptions</span> 接口：OpenAI 的 whisper-1 / gpt-4o-mini-transcribe、Groq 的 whisper-large-v3-turbo、SiliconFlow、本地 whisper 服务等；不用录音功能可以留空</div>
+            </div>
+            <div class="field">
               <div class="field-label">API Key</div>
               <input class="input" id="aiApiKey" type="password" placeholder="sk-……（Ollama 等本地服务可留空）" autocomplete="off" spellcheck="false" />
               <div class="field-hint" id="aiKeyHint"></div>
@@ -574,8 +579,9 @@
               <li><b>今日简报 / 本周小结</b>：浮窗顶部切到「AI」，点一下快捷指令，结合当前待办与笔记生成先做什么、有哪些逾期风险、时间怎么排。</li>
               <li><b>任务拆解</b>：把最紧急的（或你指定的一条）任务拆成 3~6 个可执行步骤，勾选后一键全部加入待办。</li>
               <li><b>笔记整理</b>：在笔记编辑器里点「AI 整理」，把随手记的内容整理成带摘要和待办要点的 Markdown，并另存为新笔记。</li>
+              <li><b>录音纪要</b>：在浮窗「AI → 录音纪要」里选一段会议录音（或粘贴会议文字），自动转写、整理摘要与决定，并把行动项拆成待办、识别负责人，一键加入待办（带 @负责人 与截止日期）或复制成派发清单发给同事。</li>
               <li><b>自由提问</b>：直接问「今天先做什么」「帮我估一下这周工作量」，AI 会基于此刻的工作台数据回答，回复可一键复制或存为笔记。</li>
-              <li><b>发送了什么</b>：只在你每次点击时，发送当前未完成待办、今天已完成和最近 6 篇笔记的摘要；不会发送密钥、设置或其它文件。</li>
+              <li><b>发送了什么</b>：只在你每次点击时，发送当前未完成待办、今天已完成和最近 6 篇笔记的摘要；录音纪要会把所选录音发给你配置的转写接口。不会发送密钥、设置或其它文件。</li>
             </ul>
           </div>
         </section>

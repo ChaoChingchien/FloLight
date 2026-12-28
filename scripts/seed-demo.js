@@ -143,10 +143,33 @@ const config = {
   },
 };
 
+const notes = empty ? [] : [
+  {
+    id: 'n1',
+    title: '周会纪要 · 12月29日',
+    body: '一、本周进度\n- 合同终稿已提交法务\n- 报销流程上线时间待定\n\n二、风险\n- 客户交付时间可能顺延 3 天\n\n待办：\n- [ ] 跟法务确认条款\n- [ ] 周四前给客户答复',
+    pinned: true,
+    createdAt: now - 7200000,
+    updatedAt: now - 3600000,
+    deleted: false,
+    deletedAt: null,
+  },
+  {
+    id: 'n2',
+    title: '报价单要点',
+    body: '基础版：3.8 万/年\n专业版：6.5 万/年（含 2 次上门培训）\n折扣底线：85 折，超过需要找总监批',
+    pinned: false,
+    createdAt: now - 86400000 * 2,
+    updatedAt: now - 86400000,
+    deleted: false,
+    deletedAt: null,
+  },
+];
+
 const data = empty
-  ? { version: 1, tasks: [], dida: { tasks: [], lists: [], fetchedAt: 0 }, meta: {} }
-  : { version: 1, tasks: localTasks, dida: { tasks: didaTasks, lists, fetchedAt: now - 600000 }, meta: { localUpdatedAt: now } };
+  ? { version: 1, tasks: [], notes: [], dida: { tasks: [], lists: [], fetchedAt: 0 }, meta: {} }
+  : { version: 1, tasks: localTasks, notes, dida: { tasks: didaTasks, lists, fetchedAt: now - 600000 }, meta: { localUpdatedAt: now } };
 
 fs.writeFileSync(path.join(dataDir, 'config.json'), JSON.stringify(config, null, 2));
 fs.writeFileSync(path.join(dataDir, 'data.json'), JSON.stringify(data));
-console.log('seeded', dataDir, empty ? '(empty)' : `(${localTasks.length} local, ${didaTasks.length} dida)`);
+console.log('seeded', dataDir, empty ? '(empty)' : `(${localTasks.length} local, ${didaTasks.length} dida, ${notes.length} notes)`);

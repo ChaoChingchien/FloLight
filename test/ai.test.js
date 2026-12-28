@@ -208,3 +208,130 @@ test('buildPolishMessages and titleFromReply', () => {
   assert.equal(titleFromReply('   \n\n- \n## 下周计划'), '下周计划');
   assert.equal(titleFromReply(''), 'AI 输出');
 });
+
+// ---------------------------------------------------------------------------
+// 录音转写 + 会议纪要 / 任务布置
+// ---------------------------------------------------------------------------
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const {
+  transcribe, mimeForFile, buildMeetingMessages, parseMeeting,
+} = require('../src/main/ai');
+
+test('mimeForFile maps common recording formats', () => {
+  assert.equal(mimeForFile('a.mp3'), 'audio/mpeg');
+  assert.equal(mimeForFile('C:\\录音\\周会.M4A'), 'audio/mp4');
+  assert.equal(mimeForFile('x.wav'), 'audio/wav');
+  assert.equal(mimeForFile('x.ogg'), 'audio/ogg');
+  assert.equal(mimeForFile('x.webm'), 'audio/webm');
+  assert.equal(mimeForFile('x.unknown'), 'application/octet-stream');
+});
+
+test('transcribe uploads the recording as multipart form and returns text', async () => {
+  const file = path.join(os.tmpdir(), `floatdo-transcribe-${process.pid}-${Date.now()}.m4a`);
+  fs.writeFileSync(file, Buffer.from('fake-audio-bytes'));
+  const calls = [];
+  const fake = async (url, init) => {
+    calls.push({ url, init });
+    return { ok: true, status: 200, async text() { return JSON.stringify({ text: '  你好，这是转写  ', model: 'whisper-1' }); } };
+  };
+  try {
+    const r = await transcribe({ baseUrl: 'https://api.groq.com/openai/v1/', apiKey: 'k-1', model: 'whisper-large-v3-turbo', filePath: file, fetchImpl: fake });
+    assert.equal(r.text, '你好，这是转写');
+    assert.equal(r.model, 'whisper-1');
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].url, 'https://api.groq.com/openai/v1/audio/transcriptions');
+    assert.equal(calls[0].init.method, 'POST');
+    assert.equal(calls[0].init.headers.authorization, 'Bearer k-1');
+    const form = calls[0].init.body;
+    assert.ok(form instanceof FormData);
+    assert.equal(form.get('model'), 'whisper-large-v3-turbo');
+    assert.equal(form.get('language'), 'zh');
+    assert.ok(form.get('file'), 'file field present');
+    assert.equal(form.get('file').name, path.basename(file));
+  } finally {
+    fs.rmSync(file, { force: true });
+  }
+});
+
+test('transcribe accepts a full /audio/transcriptions URL and validates inputs', async () => {
+  const file = path.join(os.tmpdir(), `floatdo-transcribe-${process.pid}-${Date.now()}.wav`);
+  fs.writeFileSync(file, Buffer.from('RIFF'));
+  const urls = [];
+  const fake = async (url) => {
+    urls.push(url);
+    return { ok: true, status: 200, async text() { return JSON.stringify({ text: 'ok' }); } };
+  };
+  try {
+    await transcribe({ baseUrl: 'http://127.0.0.1:9000/v1/audio/transcriptions', model: 'whisper-1', filePath: file, fetchImpl: fake });
+    assert.equal(urls[0], 'http://127.0.0.1:9000/v1/audio/transcriptions');
+    await assert.rejects(() => transcribe({ baseUrl: 'https://a.b/v1', model: ' ', filePath: file, fetchImpl: fake }), /转写模型/);
+    await assert.rejects(() => transcribe({ baseUrl: 'https://a.b/v1', model: 'whisper-1', filePath: '', fetchImpl: fake }), /录音文件/);
+    await assert.rejects(() => transcribe({ baseUrl: 'https://a.b/v1', model: 'whisper-1', filePath: path.join(os.tmpdir(), 'nope-not-here.mp3'), fetchImpl: fake }), /读不到录音文件/);
+  } finally {
+    fs.rmSync(file, { force: true });
+  }
+});
+
+test('transcribe maps HTTP errors and unusable bodies', async () => {
+  const file = path.join(os.tmpdir(), `floatdo-transcribe-${process.pid}-${Date.now()}.mp3`);
+  fs.writeFileSync(file, Buffer.from('ID3'));
+  try {
+    const err401 = async () => ({ ok: false, status: 401, async text() { return JSON.stringify({ error: { message: 'bad key' } }); } });
+    await assert.rejects(() => transcribe({ baseUrl: 'https://a.b/v1', apiKey: 'x', model: 'whisper-1', filePath: file, fetchImpl: err401 }), /API Key 无效/);
+    const weird = async () => ({ ok: true, status: 200, async text() { return JSON.stringify({ hello: 1 }); } });
+    await assert.rejects(() => transcribe({ baseUrl: 'https://a.b/v1', apiKey: 'x', model: 'whisper-1', filePath: file, fetchImpl: weird }), /无法识别/);
+    const boom = async () => { const e = new Error('timeout'); e.name = 'TimeoutError'; throw e; };
+    await assert.rejects(() => transcribe({ baseUrl: 'https://a.b/v1', apiKey: 'x', model: 'whisper-1', filePath: file, fetchImpl: boom }), /转写超时/);
+  } finally {
+    fs.rmSync(file, { force: true });
+  }
+});
+
+test('buildMeetingMessages injects today/tomorrow and the transcript', () => {
+  const msgs = buildMeetingMessages('王总：小王你来跟法务确认条款。', { today: '2026-12-29' });
+  assert.equal(msgs.length, 2);
+  assert.match(msgs[0].content, /会议纪要助手/);
+  assert.match(msgs[0].content, /今天是 2026-12-29/);
+  assert.match(msgs[0].content, /明天是 2026-12-30/);
+  assert.match(msgs[0].content, /"actions"/);
+  assert.match(msgs[1].content, /以下是 2026-12-29 的会议录音转写稿/);
+  assert.match(msgs[1].content, /小王你来跟法务确认条款/);
+});
+
+test('parseMeeting handles plain JSON, fenced JSON and sloppy fields', () => {
+  const plain = parseMeeting(JSON.stringify({
+    title: '合同交付会',
+    summary: '确认了合同交付时间与报价安排。',
+    decisions: ['等法务确认后再回复客户', '  '],
+    actions: [
+      { title: '跟法务确认条款', assignee: '小王', due: '2026-12-31', priority: 3 },
+      { task: '整理报价单', owner: '李四', due: '2026-13-40', priority: 9 },
+      '预订会议室',
+      { title: '' },
+      null,
+    ],
+  }));
+  assert.equal(plain.title, '合同交付会');
+  assert.deepEqual(plain.decisions, ['等法务确认后再回复客户']);
+  assert.deepEqual(plain.actions, [
+    { title: '跟法务确认条款', assignee: '小王', due: '2026-12-31', priority: 3 },
+    { title: '整理报价单', assignee: '李四', due: null, priority: 0 },
+    { title: '预订会议室', assignee: '', due: null, priority: 0 },
+  ]);
+
+  const fenced = parseMeeting('好的：\n```json\n{"title":"周会","actions":[{"title":"发周报"}]}\n```');
+  assert.equal(fenced.title, '周会');
+  assert.equal(fenced.actions.length, 1);
+  assert.equal(fenced.decisions.length, 0);
+
+  const tasksKey = parseMeeting('{"summary":"只有摘要","tasks":[{"content":"回电话"}]}');
+  assert.equal(tasksKey.title, '会议纪要');
+  assert.equal(tasksKey.actions[0].title, '回电话');
+
+  assert.equal(parseMeeting('完全不是 JSON'), null);
+  assert.equal(parseMeeting('[1,2,3]'), null);
+  assert.equal(parseMeeting('{}'), null);
+  assert.equal(parseMeeting(''), null);
+});
