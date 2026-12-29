@@ -13,6 +13,7 @@
     sync: ['多端同步', '让几台电脑（和手机）共享浮签里的本地待办与笔记'],
     team: ['团队协作', '和同事共用一份团队文件：互相派发任务、回执进度，不用服务器'],
     ai: ['AI 助手', '接入你自己的大模型，让 AI 帮你排优先级、拆任务、整理笔记'],
+    modules: ['模块', '按需开启功能：不想要的模块关掉后，像没装过一样'],
     data: ['数据', '备份、清理与程序信息'],
   };
 
@@ -173,6 +174,7 @@
     renderSync();
     renderTeam();
     renderAi();
+    renderModules();
     renderData();
   }
 
@@ -1538,6 +1540,73 @@
   }
 
   // ---------------------------------------------------------------------
+  // Modules page（按需激活：这里只是开关，关掉的模块在浮窗 / 设置 / 后台都不出现）
+  // ---------------------------------------------------------------------
+
+  function moduleCard(m) {
+    const item = h('div', { class: `module-item${m.on ? ' on' : ''}`, dataset: { id: m.id } });
+    const nameRow = h('div', { class: 'module-name' }, m.name);
+    if (m.kind === 'ext') nameRow.append(h('span', { class: 'module-badge' }, '扩展'));
+    if (!m.on) nameRow.append(h('span', { class: 'module-off' }, '已隐藏'));
+    item.append(h('div', { class: 'module-main' }, nameRow, h('div', { class: 'module-desc' }, m.desc)));
+    const input = document.createElement('input');
+    input.type = 'checkbox';
+    input.checked = !!m.on;
+    input.dataset.moduleToggle = m.id;
+    input.setAttribute('aria-label', `启用或关闭「${m.name}」`);
+    item.append(
+      h('div', { class: 'module-ctl' }, h('label', { class: 'switch' }, input, h('span', { class: 'track' }))),
+    );
+    return item;
+  }
+
+  function renderModules() {
+    if (!state || !state.moduleList) return;
+    const mods = state.modules || {};
+    const baseEl = $('moduleListBase');
+    const extEl = $('moduleListExt');
+    if (!baseEl || !extEl) return;
+    baseEl.textContent = '';
+    extEl.textContent = '';
+    for (const m of state.moduleList) {
+      const on = mods[m.id] !== undefined ? !!mods[m.id] : !!m.on;
+      (m.kind === 'ext' ? extEl : baseEl).append(moduleCard({ ...m, on }));
+    }
+    // 关掉的模块：设置页导航里对应入口一起隐藏；如果正停在那一页就退回「常规」
+    let currentHidden = false;
+    for (const b of qsa('#nav .nav-item')) {
+      const mid = b.dataset.module;
+      if (!mid) continue;
+      const off = mods[mid] !== undefined ? !mods[mid] : false;
+      b.hidden = off;
+      if (off && b.dataset.tab === ui.tab) currentHidden = true;
+    }
+    if (currentHidden) setTab('general');
+  }
+
+  function bindModules() {
+    for (const el of [$('moduleListBase'), $('moduleListExt')]) {
+      if (!el) continue;
+      el.addEventListener('change', async (e) => {
+        const t = e.target;
+        if (!t || !t.dataset || !t.dataset.moduleToggle) return;
+        const id = t.dataset.moduleToggle;
+        const next = !!t.checked;
+        const name = String(t.getAttribute('aria-label') || '').replace(/^启用或关闭/, '').replace(/[「」]/g, '');
+        t.disabled = true;
+        const res = await call(api.configSet(`modules.${id}`, next), { silent: true });
+        t.disabled = false;
+        if (!res.ok) {
+          t.checked = !next;
+          showToast(res.error || '操作失败', 'error', 2800);
+          return;
+        }
+        showToast(next ? `已开启「${name}」` : `已关闭「${name}」：入口已隐藏，数据保留`, next ? 'success' : 'info', 2600);
+      });
+    }
+  }
+
+  // ---------------------------------------------------------------------
   // Data page
   // ---------------------------------------------------------------------
   function renderData() {
@@ -1615,6 +1684,7 @@
     bindSync();
     bindTeam();
     bindAi();
+    bindModules();
     bindData();
     setTab('general');
 

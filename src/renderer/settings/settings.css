@@ -1589,3 +1589,73 @@ details.fold > summary:hover {
     grid-template-columns: 1fr;
   }
 }
+
+/* --------------------------------------------------------------------------
+   Modules page（按需激活的模块管理）
+   -------------------------------------------------------------------------- */
+
+.nav-item[hidden] {
+  display: none !important;
+}
+
+.module-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.module-item {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 2px;
+  border-bottom: 1px solid var(--line);
+}
+
+.module-item:last-child {
+  border-bottom: 0;
+}
+
+.module-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.module-name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13.5px;
+  font-weight: 650;
+  color: var(--ink);
+}
+
+.module-badge {
+  padding: 0 7px;
+  border-radius: 99px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 10.5px;
+  font-weight: 650;
+  line-height: 1.7;
+}
+
+.module-off {
+  font-size: 10.5px;
+  font-weight: 500;
+  color: var(--ink-3);
+}
+
+.module-desc {
+  margin-top: 3px;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--ink-3);
+}
+
+.module-item:not(.on) .module-name {
+  color: var(--ink-2);
+}
+
+.module-ctl {
+  flex: none;
+}

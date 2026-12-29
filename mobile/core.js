@@ -30,6 +30,7 @@
       due: isDateStr(raw.due) ? raw.due : null,
       priority: [0, 1, 2, 3].indexOf(raw.priority) >= 0 ? raw.priority : 0,
       assignee: typeof raw.assignee === 'string' ? raw.assignee.trim().slice(0, 40) : '',
+      repeat: ['daily', 'weekdays', 'weekly', 'monthly'].indexOf(raw.repeat) >= 0 ? raw.repeat : '',
       createdAt: num(raw.createdAt),
       updatedAt: num(raw.updatedAt),
       deleted: !!raw.deleted,

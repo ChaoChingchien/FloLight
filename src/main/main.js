@@ -29,7 +29,8 @@ const { DidaClient, DidaApiError } = require('./dida/client');
 const { buildAuthorizeUrl: didaAuthUrl, exchangeCode: didaExchangeCode } = require('./dida/oauth');
 const { fetchAllDida } = require('./dida/pull');
 const { applyFilter, normalizeFilter, evaluateTask } = require('./dida/filter');
-const { todayStr } = require('./util/dates');
+const { todayStr, nextRepeatDue } = require('./util/dates');
+const { MODULES, moduleOn, resolveModules, moduleList } = require('./modules');
 const { pickDueReminders, pruneReminderKeys, reminderMessage } = require('./reminders');
 const {
   AI_PRESETS, MAGPIE_DEFAULT_KEY, AiError, chat: aiChatOnce, transcribe: aiTranscribe,
@@ -98,6 +99,8 @@ const runtime = {
   reminded: new Set(),
   dragStart: null,
   resizeStart: null,
+  /** 专注计时（专注模块）当前这一段 */
+  focus: { active: false, endsAt: 0, startedAt: 0, durationMin: 0 },
 };
 
 // ---------------------------------------------------------------------------
@@ -105,6 +108,17 @@ const runtime = {
 // ---------------------------------------------------------------------------
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+
+/** 模块是否启用（见 src/main/modules.js；关掉的模块在界面与后台调度里都不存在） */
+function modOn(id) {
+  return moduleOn(store && store.config, id);
+}
+
+function requireModule(id) {
+  if (modOn(id)) return;
+  const meta = MODULES.find((m) => m.id === id);
+  throw new AppError(`「${meta ? meta.name : id}」模块未启用：请到「设置 → 模块」里打开`);
+}
 
 /** 实际生效的主题：config.theme 可以是 light / dark / system */
 function effectiveTheme() {
@@ -154,14 +168,15 @@ function startOfToday(now = Date.now()) {
 }
 
 function computeOpenCount() {
-  const fr = applyFilter(store.dida.tasks, store.config.filter);
+  const fr = applyFilter(modOn('dida') ? store.dida.tasks : [], store.config.filter);
   return localOpenTasks().length + fr.visible.length;
 }
 
 function buildState() {
   const cfg = store.config;
   const now = Date.now();
-  const fr = applyFilter(store.dida.tasks, cfg.filter);
+  const mods = resolveModules(cfg);
+  const fr = applyFilter(mods.dida ? store.dida.tasks : [], cfg.filter);
   const dayStart = startOfToday(now);
   const localDoneToday = store.tasks
     .filter((t) => !t.deleted && t.done && t.doneAt && t.doneAt >= dayStart)
@@ -179,7 +194,7 @@ function buildState() {
 
   // 团队协作：同事们派给「我」的未完成任务进入待办列表；我今天完成的团队任务进入今日已完成
   const myName = String(cfg.team.myName || '').trim();
-  const teamVisible = store.team.dispatches.filter((d) => !d.deleted);
+  const teamVisible = mods.team ? store.team.dispatches.filter((d) => !d.deleted) : [];
   const teamToMe = myName
     ? teamVisible
         .filter((d) => d.status === 'open' && d.assignee === myName)
@@ -207,10 +222,21 @@ function buildState() {
       ...teamToMe,
     ],
     todayDone: teamDone,
-    notes: store.notes
-      .filter((n) => !n.deleted)
-      .sort((a, b) => (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0) || (b.updatedAt || 0) - (a.updatedAt || 0))
-      .map((n) => ({ id: n.id, title: n.title, body: n.body, pinned: !!n.pinned, createdAt: n.createdAt, updatedAt: n.updatedAt })),
+    notes: !mods.notes
+      ? []
+      : store.notes
+          .filter((n) => !n.deleted)
+          .sort((a, b) => (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0) || (b.updatedAt || 0) - (a.updatedAt || 0))
+          .map((n) => ({ id: n.id, title: n.title, body: n.body, pinned: !!n.pinned, createdAt: n.createdAt, updatedAt: n.updatedAt })),
+    /** 习惯打卡（习惯模块，仅本机） */
+    habits: mods.habits
+      ? store.habits.map((h) => ({ id: h.id, name: h.name, records: h.records.slice(), createdAt: h.createdAt }))
+      : [],
+    /** 专注计时状态（专注模块） */
+    focus: focusState(),
+    /** 模块开关表 + 给「设置 → 模块」页用的清单 */
+    modules: mods,
+    moduleList: moduleList(cfg),
     hiddenCount: fr.hidden.length,
     team: {
       enabled: !!cfg.team.enabled,
@@ -910,6 +936,10 @@ async function saveGdriveTokens(t) {
 }
 
 async function syncNow({ manual = false } = {}) {
+  if (!modOn('sync')) {
+    if (manual) throw new AppError('「多端同步」模块未启用：请到「设置 → 模块」里打开');
+    return { ok: false, skipped: true };
+  }
   const provider = store.config.sync.provider;
   if (provider === 'off') {
     if (manual) throw new AppError('还没有选择同步方式，请先在「同步」里配置');
@@ -972,7 +1002,7 @@ async function syncNow({ manual = false } = {}) {
 }
 
 function scheduleAutoSync() {
-  if (!store || store.config.sync.provider === 'off') return;
+  if (!store || !modOn('sync') || store.config.sync.provider === 'off') return;
   if (syncDebounceTimer) clearTimeout(syncDebounceTimer);
   syncDebounceTimer = setTimeout(() => {
     syncDebounceTimer = null;
@@ -982,7 +1012,7 @@ function scheduleAutoSync() {
 }
 
 function tickSync() {
-  if (!store || store.config.sync.provider === 'off' || runtime.sync.running) return;
+  if (!store || !modOn('sync') || store.config.sync.provider === 'off' || runtime.sync.running) return;
   if (!net.isOnline()) return;
   const interval = clamp(Number(store.config.sync.intervalMin) || 5, 1, 240) * 60000;
   if (Date.now() - (runtime.sync.lastAttemptAt || 0) >= interval) {
@@ -992,6 +1022,7 @@ function tickSync() {
 
 function tickDida() {
   if (!store) return;
+  if (!modOn('dida')) return;
   if (runtime.dida.syncing || runtime.dida.authPending) return;
   if (!isDidaConnected()) return;
   if (!net.isOnline()) return;
@@ -1108,7 +1139,7 @@ async function teamSyncNow({ manual = false } = {}) {
 }
 
 function scheduleTeamSync() {
-  if (!store || !store.config.team.enabled || !String(store.config.team.myName || '').trim()) return;
+  if (!store || !modOn('team') || !store.config.team.enabled || !String(store.config.team.myName || '').trim()) return;
   if (teamDebounceTimer) clearTimeout(teamDebounceTimer);
   teamDebounceTimer = setTimeout(() => {
     teamDebounceTimer = null;
@@ -1118,7 +1149,7 @@ function scheduleTeamSync() {
 }
 
 function tickTeam() {
-  if (!store || !store.config.team.enabled || runtime.team.running) return;
+  if (!store || !modOn('team') || !store.config.team.enabled || runtime.team.running) return;
   if (!String(store.config.team.myName || '').trim()) return;
   if (!['folder', 'webdav', 's3'].includes(store.config.sync.provider)) return;
   if (!net.isOnline()) return;
@@ -1129,12 +1160,91 @@ function tickTeam() {
 }
 
 // ---------------------------------------------------------------------------
+// 专注计时（专注模块：番茄钟）
+// ---------------------------------------------------------------------------
+
+let focusTimer = null;
+
+/** 今天的专注记录存放在 data.json 的 meta.focus（跨天自动归零） */
+function todayFocusMeta() {
+  const today = todayStr();
+  const f = store && store.meta ? store.meta.focus : null;
+  if (!f || f.date !== today) return { date: today, count: 0, minutes: 0 };
+  return { date: today, count: Number(f.count) || 0, minutes: Number(f.minutes) || 0 };
+}
+
+function focusState() {
+  const meta = todayFocusMeta();
+  const f = runtime.focus || {};
+  const active = !!f.active;
+  return {
+    active,
+    endsAt: active ? f.endsAt : 0,
+    startedAt: active ? f.startedAt : 0,
+    durationMin: active ? f.durationMin : 0,
+    countToday: meta.count,
+    minutesToday: meta.minutes,
+  };
+}
+
+function stopFocusTimer() {
+  if (focusTimer) {
+    clearTimeout(focusTimer);
+    focusTimer = null;
+  }
+}
+
+function resetFocus() {
+  stopFocusTimer();
+  runtime.focus = { active: false, endsAt: 0, startedAt: 0, durationMin: 0 };
+}
+
+function focusComplete() {
+  focusTimer = null;
+  const f = runtime.focus;
+  if (!f || !f.active) return;
+  const mins = Number(f.durationMin) || 25;
+  runtime.focus = { active: false, endsAt: 0, startedAt: 0, durationMin: 0 };
+  const meta = todayFocusMeta();
+  meta.count += 1;
+  meta.minutes += mins;
+  store.meta.focus = meta;
+  store.scheduleDataSave();
+  showSystemNotification('专注完成', `已完成 ${mins} 分钟专注，起来活动一下吧。今天第 ${meta.count} 个专注`);
+  sendToast(`专注完成：${mins} 分钟。今天已完成 ${meta.count} 个专注`, 'success', 4200);
+  broadcast();
+}
+
+// ---------------------------------------------------------------------------
 // 到期提醒（桌面系统通知）
 // ---------------------------------------------------------------------------
 
+/** 通用系统通知（专注完成等） */
+function showSystemNotification(title, body) {
+  let shown = false;
+  try {
+    if (Notification.isSupported()) {
+      const n = new Notification({ title, body, timeoutType: 'default' });
+      n.on('click', () => showWidget());
+      n.show();
+      shown = true;
+    }
+  } catch (err) {
+    console.warn('[floatdo] notification failed:', err && err.message);
+  }
+  if (!shown && tray) {
+    try {
+      tray.displayBalloon({ title, content: String(body || '') });
+    } catch {
+      /* ignore */
+    }
+  }
+  return shown;
+}
+
 /** 提醒范围：本地未完成 + 通过工作筛选的滴答任务（被隐藏的任务不打扰） */
 function reminderTasks() {
-  const fr = applyFilter(store.dida.tasks, store.config.filter);
+  const fr = applyFilter(modOn('dida') ? store.dida.tasks : [], store.config.filter);
   return [...localOpenTasks(), ...fr.visible];
 }
 
@@ -1410,8 +1520,66 @@ function registerIpc() {
       return { ok: true, toast: `已完成「${t.title.slice(0, 22)}」，并同步到滴答清单` };
     }
     store.setTaskDone(id, !!done);
+    // 重复任务（重复模块）：完成后按规则生成下一次
+    let spawned = null;
+    if (done && modOn('repeat')) {
+      const t = store.findLocalTask(id);
+      if (t && t.repeat) {
+        const nextDue = nextRepeatDue(t.due, t.repeat, todayStr());
+        if (nextDue) {
+          const nt = store.addTask({ title: t.title, notes: t.notes, priority: t.priority, assignee: t.assignee, repeat: t.repeat, due: nextDue });
+          spawned = { id: nt.id, due: nextDue };
+        }
+      }
+    }
     broadcast();
     scheduleAutoSync();
+    return { ok: true, spawned, toast: spawned ? `已完成，已排好下一次（${spawned.due}）` : undefined };
+  });
+
+  // ---- 功能模块：专注计时 / 习惯打卡 ----
+  handle('focus:start', async (payload = {}) => {
+    requireModule('focus');
+    if (runtime.focus && runtime.focus.active) throw new AppError('正在专注中，先结束当前这一段');
+    const wanted = Number(payload && payload.minutes);
+    const minutes = [15, 25, 45, 60].includes(wanted) ? wanted : 25;
+    const now = Date.now();
+    runtime.focus = { active: true, startedAt: now, endsAt: now + minutes * 60000, durationMin: minutes };
+    stopFocusTimer();
+    focusTimer = setTimeout(focusComplete, minutes * 60000);
+    broadcast();
+    return { ok: true, toast: `开始专注 ${minutes} 分钟，加油` };
+  });
+
+  handle('focus:cancel', async () => {
+    if (runtime.focus && runtime.focus.active) {
+      resetFocus();
+      broadcast();
+      return { ok: true, toast: '已结束这一段专注' };
+    }
+    return { ok: true };
+  });
+
+  handle('habit:add', (payload = {}) => {
+    requireModule('habits');
+    const h = store.addHabit(payload && payload.name);
+    broadcast();
+    return { ok: true, id: h.id };
+  });
+
+  handle('habit:toggle', (id, date) => {
+    requireModule('habits');
+    if (typeof id !== 'string') throw new AppError('习惯不存在');
+    const h = store.toggleHabit(id, date);
+    broadcast();
+    return { ok: true, records: h.records };
+  });
+
+  handle('habit:delete', (id) => {
+    requireModule('habits');
+    if (typeof id !== 'string') throw new AppError('习惯不存在');
+    store.deleteHabit(id);
+    broadcast();
     return { ok: true };
   });
 
@@ -1432,15 +1600,20 @@ function registerIpc() {
   });
 
   handle('team:test', async () => {
+    requireModule('team');
     if (!String(store.config.team.myName || '').trim()) throw new AppError('请先填写「我的名字」');
     const p = makeTeamProvider();
     const msg = await p.test();
     return { ok: true, message: typeof msg === 'string' ? msg : '团队存储可读写' };
   });
 
-  handle('team:sync', async () => teamSyncNow({ manual: true }));
+  handle('team:sync', async () => {
+    requireModule('team');
+    return teamSyncNow({ manual: true });
+  });
 
   handle('dispatch:add', (payload = {}) => {
+    requireModule('team');
     if (!store.config.team.enabled) throw new AppError('请先在「设置 → 团队协作」开启团队协作');
     const myName = String(store.config.team.myName || '').trim();
     if (!myName) throw new AppError('请先在「设置 → 团队协作」填写「我的名字」');
@@ -1480,6 +1653,7 @@ function registerIpc() {
 
   // ---- notes ----
   handle('note:add', (payload = {}) => {
+    requireModule('notes');
     const note = store.addNote(payload || {});
     broadcast();
     scheduleAutoSync();
@@ -1487,6 +1661,7 @@ function registerIpc() {
   });
 
   handle('note:update', (id, patch = {}) => {
+    requireModule('notes');
     if (typeof id !== 'string') throw new AppError('笔记不存在');
     store.updateNote(id, patch || {});
     broadcast();
@@ -1495,6 +1670,7 @@ function registerIpc() {
   });
 
   handle('note:delete', (id) => {
+    requireModule('notes');
     if (typeof id !== 'string') throw new AppError('笔记不存在');
     store.deleteNote(id);
     broadcast();
@@ -1504,6 +1680,7 @@ function registerIpc() {
 
   // ---- AI workbench ----
   function requireAi() {
+    requireModule('ai');
     if (!aiConfigured()) {
       throw new AppError('尚未配置 AI 助手：请到「设置 → AI 助手」选择服务商，填写接口地址、模型和 API Key（本地 Ollama 可不填 Key）');
     }
@@ -1592,6 +1769,7 @@ function registerIpc() {
   });
 
   handle('ai:transcribe', async (payload = {}) => {
+    requireModule('ai');
     const filePath = typeof payload.path === 'string' ? payload.path : '';
     if (!filePath) throw new AppError('请先选择一段录音文件');
     const creds = aiCreds();
@@ -1656,6 +1834,12 @@ function registerIpc() {
     }
     if (pathStr === 'theme') applyThemeToSettings();
     if (pathStr === 'reminders' && store.config.reminders) tickReminders();
+    if (pathStr.startsWith('modules.')) {
+      const mid = pathStr.slice('modules.'.length);
+      // 关掉模块时顺手停掉它的后台状态：专注计时、滴答授权等待
+      if (mid === 'focus' && !store.config.modules.focus) resetFocus();
+      if (mid === 'dida' && !store.config.modules.dida) cancelDidaAuth();
+    }
     if (pathStr === 'sync.provider') {
       runtime.sync.status = 'idle';
       runtime.sync.lastError = null;
@@ -1789,6 +1973,7 @@ function registerIpc() {
   });
 
   handle('dida:authorize', async () => {
+    requireModule('dida');
     const res = await didaAuthorize();
     return res;
   });
@@ -1805,6 +1990,7 @@ function registerIpc() {
   });
 
   handle('dida:syncNow', async () => {
+    requireModule('dida');
     const res = await refreshDida({ reason: 'manual' });
     return res;
   });
@@ -1813,6 +1999,7 @@ function registerIpc() {
 
   // 直接用滴答清单网页版里生成的「API 口令」登录（不需要注册开发者应用）
   handle('dida:tokenLogin', async (payload = {}) => {
+    requireModule('dida');
     const p = typeof payload === 'string' ? { token: payload } : payload || {};
     const token = String(p.token == null ? '' : p.token).trim().replace(/^Bearer\s+/i, '').trim();
     if (!token) throw new AppError('请先粘贴滴答清单网页版里生成的 API 口令');
@@ -1947,7 +2134,7 @@ function registerIpc() {
     if (res.canceled || !res.filePath) return { ok: true, canceled: true };
     const payload = {
       app: 'floatdo', kind: 'backup', version: 1, exportedAt: new Date().toISOString(),
-      tasks: store.tasks, notes: store.notes, team: store.team, dida: store.dida, config: store.config,
+      tasks: store.tasks, notes: store.notes, habits: store.habits, team: store.team, dida: store.dida, config: store.config,
     };
     await fsp.writeFile(res.filePath, JSON.stringify(payload, null, 2), 'utf8');
     return { ok: true, toast: '备份已导出（不包含任何密钥与授权令牌）' };
@@ -2063,15 +2250,15 @@ async function boot() {
     }, 4000);
   });
 
-  // Initial background sync (after the window is up)
+  // Initial background sync (after the window is up) —— 关掉的模块不启动
   setTimeout(() => {
-    if (store.config.sync.provider !== 'off' && net.isOnline()) syncNow({ manual: false }).catch(() => {});
+    if (modOn('sync') && store.config.sync.provider !== 'off' && net.isOnline()) syncNow({ manual: false }).catch(() => {});
   }, 1800);
   setTimeout(() => {
-    if (isDidaConnected() && net.isOnline()) refreshDida({ reason: 'startup' }).catch(() => {});
+    if (modOn('dida') && isDidaConnected() && net.isOnline()) refreshDida({ reason: 'startup' }).catch(() => {});
   }, 1200);
   setTimeout(() => {
-    if (store.config.team.enabled && String(store.config.team.myName || '').trim() && net.isOnline()) {
+    if (modOn('team') && store.config.team.enabled && String(store.config.team.myName || '').trim() && net.isOnline()) {
       teamSyncNow({ manual: false }).catch(() => {});
     }
   }, 2600);
@@ -2133,6 +2320,7 @@ function cleanup() {
   for (const t of [syncTickTimer, didaTickTimer, reminderTimer, teamTickTimer, teamDebounceTimer, saveConfigTimer, syncDebounceTimer, trayUpdateTimer, boundsSaveTimer, collapsedPosTimer]) {
     if (t) clearTimeout(t);
   }
+  stopFocusTimer();
   cancelDidaAuth();
   cancelGdriveAuth();
   try {

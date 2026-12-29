@@ -264,38 +264,76 @@
   // ---------------------------------------------------------------------
   // Renderers
   // ---------------------------------------------------------------------
+  /** 视图 → 对应模块（待办永远可用；其它视图跟随模块开关） */
+  const VIEW_MODULE = { notes: 'notes', ai: 'ai', focus: 'focus', habits: 'habits', matrix: 'matrix' };
+  const VIEW_LABEL = { notes: '笔记', ai: 'AI 助手', focus: '专注计时', habits: '习惯打卡', matrix: '四象限矩阵' };
+
+  function modOn(id) {
+    return !!(state && state.modules && state.modules[id]);
+  }
+
+  function viewAllowed(view) {
+    if (view === 'tasks') return true;
+    const m = VIEW_MODULE[view];
+    return !m || modOn(m);
+  }
+
   function render() {
     if (!state) return;
     const cfg = state.config;
     document.documentElement.dataset.theme = state.theme || cfg.theme;
     document.body.classList.toggle('collapsed', !!cfg.widget.collapsed);
-    const view = ui.view;
+    let view = ui.view;
+    if (!viewAllowed(view)) {
+      // 所在模块被关掉了：退回待办视图
+      ui.view = view = 'tasks';
+      ui.resetScroll = true;
+    }
     document.body.classList.toggle('view-notes', view === 'notes');
     document.body.classList.toggle('view-ai', view === 'ai');
+    document.body.classList.toggle('view-focus', view === 'focus');
+    document.body.classList.toggle('view-habits', view === 'habits');
+    document.body.classList.toggle('view-matrix', view === 'matrix');
     document.body.classList.toggle('editing-note', view === 'notes' && !!ui.noteId);
 
     const todayS = todayStr();
     const now = Date.now();
 
     els.quickAdd.placeholder =
-      view === 'notes' ? '记一条笔记，回车保存' : view === 'ai' ? '问 AI：今天先做什么？' : '添加工作待办，回车保存';
+      view === 'notes'
+        ? '记一条笔记，回车保存'
+        : view === 'ai'
+          ? '问 AI：今天先做什么？'
+          : view === 'habits'
+            ? '添加习惯（如：喝水），回车保存'
+            : '添加工作待办，回车保存';
     els.btnAdd.innerHTML = svg(view === 'ai' ? 'send' : 'plus', 15, 2.3);
     renderSync();
     renderModeSeg();
 
     if (view === 'notes') renderNotesView(todayS, now);
     else if (view === 'ai') renderAiView();
+    else if (view === 'focus') renderFocusView();
+    else if (view === 'habits') renderHabitsView(todayS);
+    else if (view === 'matrix') renderMatrixView(todayS, now);
     else renderTasksView(todayS, now);
 
     renderPill(todayS, now);
   }
 
   function renderModeSeg() {
+    let visible = 0;
     for (const b of els.modeSeg.querySelectorAll('.mode-btn')) {
-      const active = b.dataset.mode === ui.view;
+      const mode = b.dataset.mode;
+      const allowed = viewAllowed(mode);
+      b.hidden = !allowed;
+      const active = allowed && mode === ui.view;
       b.classList.toggle('active', active);
       b.setAttribute('aria-selected', active ? 'true' : 'false');
+      if (allowed) visible++;
     }
+    // 可选模块开得多时，把切换条换到标题栏第二行，避免挤在一起
+    document.body.classList.toggle('many-modes', visible > 3);
   }
 
   function renderTasksView(todayS, now) {
@@ -388,6 +426,7 @@
 
   function renderNotesView(todayS, now) {
     els.footnote.textContent = '';
+    els.nePolish.hidden = !modOn('ai');
     const notes = state.notes || [];
     els.notesHint.textContent = notes.length ? `共 ${notes.length} 篇` : '';
     els.notesBar.hidden = false;
@@ -1102,7 +1141,236 @@
     showToast(add && add.ok ? 'AI 已整理并另存为新笔记' : 'AI 整理结果保存失败', add && add.ok ? 'success' : 'error', 2600);
   }
 
+  // ---------------------------------------------------------------------
+  // 可选模块视图：专注计时 / 习惯打卡 / 四象限矩阵
+  // ---------------------------------------------------------------------
+  const FOCUS_CHOICES = [15, 25, 45, 60];
+
+  function fmtClock(ms) {
+    const total = Math.max(0, Math.ceil(ms / 1000));
+    return `${pad(Math.floor(total / 60))}:${pad(total % 60)}`;
+  }
+
+  function addDaysStr(dateStr, n) {
+    const d = parseYmd(dateStr);
+    d.setDate(d.getDate() + n);
+    return ymd(d);
+  }
+
+  function renderFocusView() {
+    els.notesBar.hidden = true;
+    els.aiBar.hidden = true;
+    els.noteEditor.hidden = true;
+    els.list.hidden = false;
+    els.list.textContent = '';
+    els.footnote.textContent = '';
+    const f = (state && state.focus) || {};
+    const wrap = h('div', { class: 'focus-view' });
+    if (f.active) {
+      const left = Math.max(0, f.endsAt - Date.now());
+      const pct = f.durationMin ? Math.max(0, Math.min(1, left / (f.durationMin * 60000))) : 0;
+      const end = new Date(f.endsAt);
+      const bar = h('i', { id: 'focusBar' });
+      bar.style.width = `${Math.round(pct * 100)}%`;
+      wrap.append(
+        h('div', { class: 'focus-kicker' }, '专注中'),
+        h('div', { class: 'focus-clock', id: 'focusClock' }, fmtClock(left)),
+        h('div', { class: 'focus-track' }, bar),
+        h('div', { class: 'focus-sub' }, `共 ${f.durationMin} 分钟 · 预计 ${pad(end.getHours())}:${pad(end.getMinutes())} 结束`),
+        h(
+          'div',
+          { class: 'focus-actions' },
+          h(
+            'button',
+            {
+              class: 'btn btn-ghost',
+              onclick: async () => {
+                const res = await api.focus.cancel();
+                if (res && !res.ok) showToast(res.error || '操作失败', 'error', 2400);
+                else if (res && res.toast) showToast(res.toast, 'info', 2000);
+              },
+            },
+            '放弃这一段',
+          ),
+        ),
+      );
+    } else {
+      const choices = h('div', { class: 'focus-choices' });
+      for (const m of FOCUS_CHOICES) {
+        choices.append(
+          h(
+            'button',
+            {
+              class: 'focus-choice',
+              onclick: async () => {
+                const res = await api.focus.start(m);
+                if (res && !res.ok) showToast(res.error || '无法开始专注', 'error', 2600);
+                else if (res && res.toast) showToast(res.toast, 'success', 2200);
+              },
+            },
+            `${m} 分钟`,
+          ),
+        );
+      }
+      wrap.append(
+        h('div', { class: 'focus-kicker' }, '专注计时'),
+        h('div', { class: 'focus-title' }, '选一段时间，专心做眼前这一件事'),
+        choices,
+        h('div', { class: 'focus-sub' }, '结束时浮签会弹系统通知；这一段里不打扰你'),
+      );
+    }
+    const meta = [h('span', {}, `今天已完成 ${f.countToday || 0} 个专注`)];
+    if (f.minutesToday) meta.push(h('span', {}, `共 ${f.minutesToday} 分钟`));
+    wrap.append(h('div', { class: 'focus-stats' }, ...meta));
+    els.list.append(wrap);
+  }
+
+  /** 连续打卡天数：今天已打卡从今天往前数；今天还没打就从昨天往前数（今天还没结束，不断签） */
+  function habitStreak(records, today) {
+    const set = new Set(records || []);
+    let streak = 0;
+    let cur = set.has(today) ? today : addDaysStr(today, -1);
+    while (set.has(cur) && streak < 400) {
+      streak++;
+      cur = addDaysStr(cur, -1);
+    }
+    return streak;
+  }
+
+  function renderHabitsView(todayS) {
+    els.notesBar.hidden = true;
+    els.aiBar.hidden = true;
+    els.noteEditor.hidden = true;
+    els.list.hidden = false;
+    els.list.textContent = '';
+    els.footnote.textContent = '';
+    const habits = (state && state.habits) || [];
+    if (!habits.length) {
+      els.list.append(
+        h(
+          'div',
+          { class: 'empty habits-empty' },
+          h('div', { class: 'empty-title' }, '还没有习惯'),
+          h('div', { class: 'empty-sub' }, '在下面输入框添加一个，比如「喝水」「站起来走走」「下班前复盘 5 分钟」。每天完成后点一下圆圈打卡。'),
+        ),
+      );
+      return;
+    }
+    const wrap = h('div', { class: 'habits-view' });
+    const doneCount = habits.filter((x) => (x.records || []).includes(todayS)).length;
+    wrap.append(h('div', { class: 'habits-summary' }, `今天已打卡 ${doneCount} / ${habits.length}`));
+    for (const hb of habits) {
+      const records = hb.records || [];
+      const done = records.includes(todayS);
+      const streak = habitStreak(records, todayS);
+      const row = h('div', { class: `habit${done ? ' done' : ''}` });
+      const checkBtn = h('button', {
+        class: 'habit-check',
+        title: done ? '取消今天的打卡' : '今天打卡',
+        'aria-label': `打卡：${hb.name}`,
+        onclick: async () => {
+          const res = await api.habits.toggle(hb.id, todayS);
+          if (res && !res.ok) showToast(res.error || '操作失败', 'error', 2400);
+        },
+      });
+      checkBtn.innerHTML = svg('check', 11, 3.6);
+      row.append(
+        checkBtn,
+        h(
+          'div',
+          { class: 'habit-main' },
+          h('div', { class: 'habit-name' }, hb.name),
+          h('div', { class: 'habit-meta' }, streak > 0 ? `连续 ${streak} 天` : '今天开始，连续第 1 天'),
+        ),
+      );
+      const dots = h('div', { class: 'habit-dots', title: '最近 7 天' });
+      for (let i = 6; i >= 0; i--) {
+        const ds = addDaysStr(todayS, -i);
+        dots.append(h('i', { class: `${records.includes(ds) ? 'on' : ''}${ds === todayS ? ' today' : ''}`, title: ds }));
+      }
+      row.append(dots);
+      const delBtn = h('button', {
+        class: 'mini-btn danger habit-del',
+        title: '删除习惯',
+        onclick: async () => {
+          const res = await api.habits.remove(hb.id);
+          if (res && !res.ok) showToast(res.error || '删除失败', 'error', 2400);
+          else showToast('已删除习惯', 'info', 1600);
+        },
+      });
+      delBtn.innerHTML = svg('x', 11, 2.4);
+      row.append(delBtn);
+      wrap.append(row);
+    }
+    wrap.append(h('div', { class: 'habits-tip' }, '习惯只保存在这台电脑上（暂不参与多端同步）'));
+    els.list.append(wrap);
+  }
+
+  function renderMatrixView(todayS) {
+    els.notesBar.hidden = true;
+    els.aiBar.hidden = true;
+    els.noteEditor.hidden = true;
+    els.list.hidden = false;
+    els.list.textContent = '';
+    els.footnote.textContent = '';
+    const tasks = (state && state.tasks) || [];
+    const isUrgent = (t) => !!(t.due && t.due <= todayS);
+    const isImportant = (t) => (t.priority || 0) >= 2;
+    const quads = [
+      { key: 'q1', title: '重要且紧急', hint: '马上做', items: [] },
+      { key: 'q2', title: '重要不紧急', hint: '安排时间做', items: [] },
+      { key: 'q3', title: '紧急不重要', hint: '快速处理', items: [] },
+      { key: 'q4', title: '不重要不紧急', hint: '有空再做', items: [] },
+    ];
+    for (const t of tasks) {
+      const i = isImportant(t) ? (isUrgent(t) ? 0 : 1) : isUrgent(t) ? 2 : 3;
+      quads[i].items.push(t);
+    }
+    for (const q of quads) q.items.sort(cmpTask);
+    const grid = h('div', { class: 'mx-grid' });
+    for (const q of quads) {
+      const cell = h('div', { class: `mx-cell mx-${q.key}` });
+      cell.append(
+        h('div', { class: 'mx-head' }, h('span', { class: 'mx-title' }, q.title), h('span', { class: 'mx-count' }, String(q.items.length))),
+        h('div', { class: 'mx-hint' }, q.hint),
+      );
+      if (!q.items.length) cell.append(h('div', { class: 'mx-empty' }, '暂无任务'));
+      for (const t of q.items.slice(0, 12)) {
+        const chk = h('button', {
+          class: 'mx-check',
+          title: '标记完成',
+          'aria-label': `标记完成：${t.title}`,
+          onclick: (e) => {
+            e.stopPropagation();
+            onToggle(t, true);
+          },
+        });
+        chk.innerHTML = svg('check', 9, 3.2);
+        cell.append(
+          h(
+            'div',
+            {
+              class: 'mx-item',
+              title: `${t.title}（点击回到待办列表）`,
+              onclick: () => setView('tasks'),
+            },
+            chk,
+            h('span', { class: 'mx-name' }, t.title),
+          ),
+        );
+      }
+      if (q.items.length > 12) cell.append(h('div', { class: 'mx-more' }, `还有 ${q.items.length - 12} 项`));
+      grid.append(cell);
+    }
+    els.list.append(grid);
+  }
+
   function renderSync() {
+    if (!modOn('sync')) {
+      els.btnSync.hidden = true;
+      return;
+    }
+    els.btnSync.hidden = false;
     const provider = state.sync.provider;
     let status = 'idle';
     let title = '点击立即同步';
@@ -1221,7 +1489,7 @@
       dot.style.background = task.listColor || '#8A8F98';
       metas.push(h('span', { class: 'meta-list', title: `滴答清单 · ${task.listName}` }, dot, task.listName));
     }
-    if (task.repeat) {
+    if (task.repeat && modOn('repeat')) {
       const r = h('span', { class: 'meta-repeat', title: '重复任务' });
       r.innerHTML = svg('repeat', 10, 2.2);
       metas.push(r);
@@ -1322,6 +1590,25 @@
         }
       },
     });
+    let repeatSel = null;
+    if (modOn('repeat')) {
+      repeatSel = h('select', {
+        class: 'editor-repeat',
+        title: '重复',
+        onchange: (e) => {
+          d.repeat = e.target.value;
+        },
+      });
+      for (const [v, label] of [['', '不重复'], ['daily', '每天'], ['weekdays', '每个工作日'], ['weekly', '每周'], ['monthly', '每月']]) {
+        const o = document.createElement('option');
+        o.value = v;
+        o.textContent = label;
+        if ((d.repeat || '') === v) o.selected = true;
+        repeatSel.append(o);
+      }
+    }
+    const row = h('div', { class: 'editor-row' }, date, sel);
+    if (repeatSel) row.append(repeatSel);
     const actions = h(
       'div',
       { class: 'editor-actions' },
@@ -1329,7 +1616,7 @@
       h('button', { class: 'btn btn-ghost', onclick: cancelEdit }, '取消'),
       h('button', { class: 'btn btn-primary', onclick: () => saveEdit(task.id) }, '保存'),
     );
-    return h('div', { class: 'editor' }, title, h('div', { class: 'editor-row' }, date, sel), assignee, actions);
+    return h('div', { class: 'editor' }, title, row, assignee, actions);
   }
 
   function renderDoneSection() {
@@ -1387,6 +1674,7 @@
     // 标题栏留给「待办 / 笔记 / AI」切换，日期放在底部注脚里
     els.footnote.append(h('span', { class: 'fn-date' }, fmtHeaderDate(new Date())));
     const d = state.dida;
+    if (!modOn('dida')) return;
     if ((d.needsAuth || (d.hasToken && !d.connected)) && state.tasks.length > 0) {
       els.footnote.append(h('span', { class: 'fn-sep' }, '·'));
       els.footnote.append(
@@ -1497,7 +1785,7 @@
   function startEdit(task) {
     if (ui.editingId === task.id) return;
     ui.editingId = task.id;
-    ui.editDraft = { title: task.title, due: task.due || '', priority: task.priority || 0, assignee: task.assignee || '' };
+    ui.editDraft = { title: task.title, due: task.due || '', priority: task.priority || 0, assignee: task.assignee || '', repeat: task.repeat || '' };
     render();
   }
 
@@ -1515,7 +1803,9 @@
       showToast('任务内容不能为空', 'error', 2000);
       return;
     }
-    const res = await api.taskUpdate(id, { title, due: d.due || null, priority: d.priority, assignee: (d.assignee || '').trim() });
+    const patch = { title, due: d.due || null, priority: d.priority, assignee: (d.assignee || '').trim() };
+    if (modOn('repeat')) patch.repeat = d.repeat || '';
+    const res = await api.taskUpdate(id, patch);
     if (!res.ok) {
       showToast(res.error || '保存失败', 'error', 3000);
       return;
@@ -1530,7 +1820,12 @@
   // ---------------------------------------------------------------------
   async function setView(view) {
     if (!state) return;
-    const next = view === 'notes' ? 'notes' : view === 'ai' ? 'ai' : 'tasks';
+    const known = ['tasks', 'notes', 'ai', 'focus', 'habits', 'matrix'];
+    let next = known.includes(view) ? view : 'tasks';
+    if (!viewAllowed(next)) {
+      showToast(`「${VIEW_LABEL[next] || next}」模块没有启用：到「设置 → 模块」里打开`, 'info', 2800);
+      next = 'tasks';
+    }
     if (ui.view === next) return;
     if (ui.view === 'notes') await flushNote();
     ui.view = next;
@@ -1729,6 +2024,22 @@
     if (!state || ui.adding) return;
     if (ui.view === 'notes') return submitNote();
     if (ui.view === 'ai') return sendAi();
+    if (ui.view === 'habits') {
+      const name = els.quickAdd.value.replace(/\s+/g, ' ').trim();
+      if (!name) {
+        els.quickAdd.focus();
+        return;
+      }
+      const res = await api.habits.add(name);
+      if (!res || !res.ok) {
+        showToast((res && res.error) || '添加失败', 'error', 2800);
+        return;
+      }
+      els.quickAdd.value = '';
+      els.quickAdd.focus();
+      return;
+    }
+    if (ui.view === 'focus' || ui.view === 'matrix') return;
     let text = els.quickAdd.value.replace(/\s+/g, ' ').trim();
     if (!text) {
       els.quickAdd.focus();
@@ -1949,6 +2260,18 @@
     setInterval(() => {
       if (state && !ui.editingId && !document.hidden) render();
     }, 60000);
+    // 专注倒计时：每 500ms 只更新时钟文字与进度条，不整页重绘
+    setInterval(() => {
+      if (ui.view !== 'focus' || !state || !state.focus || !state.focus.active) return;
+      const clock = document.getElementById('focusClock');
+      if (!clock) return;
+      const left = Math.max(0, state.focus.endsAt - Date.now());
+      clock.textContent = fmtClock(left);
+      const bar = document.getElementById('focusBar');
+      if (bar && state.focus.durationMin) {
+        bar.style.width = `${Math.round(Math.max(0, Math.min(1, left / (state.focus.durationMin * 60000))) * 100)}%`;
+      }
+    }, 500);
   }
 
   async function init() {

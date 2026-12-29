@@ -8,7 +8,7 @@ const { safeStorage } = require('electron');
 const { DEFAULT_FILTER, normalizeFilter } = require('./dida/filter');
 const { normalizeTask, normalizeNote } = require('./sync/merge');
 const { normalizeDispatch } = require('./team');
-const { isDateStr, todayStr } = require('./util/dates');
+const { isDateStr, todayStr, REPEAT_OPTIONS } = require('./util/dates');
 
 const DEFAULT_CONFIG = {
   theme: 'light',
@@ -43,6 +43,18 @@ const DEFAULT_CONFIG = {
     myName: '',
     path: '',
     intervalMin: 5,
+  },
+  /** 功能模块开关：关掉的模块在浮窗 / 设置 / 后台调度里完全不出现（见 src/main/modules.js） */
+  modules: {
+    dida: true,
+    sync: true,
+    ai: true,
+    notes: true,
+    team: true,
+    focus: false,
+    habits: false,
+    repeat: false,
+    matrix: false,
   },
   sync: {
     provider: 'off',
@@ -91,6 +103,7 @@ const ALLOWED_CONFIG_PREFIXES = [
   'team.myName',
   'team.path',
   'team.intervalMin',
+  'modules',
   'sync.provider',
   'sync.intervalMin',
   'sync.folder',
@@ -134,6 +147,23 @@ function deriveNoteTitle(body) {
   return line.replace(/^#+\s*/, '').slice(0, 40) || '未命名笔记';
 }
 
+/** 习惯打卡（习惯模块）：{ id, name, records: ['YYYY-MM-DD', ...], createdAt, updatedAt } */
+function normalizeHabit(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const id = typeof raw.id === 'string' && raw.id ? raw.id.slice(0, 80) : '';
+  const name = String(raw.name == null ? '' : raw.name).replace(/\s+/g, ' ').trim().slice(0, 40);
+  if (!id || !name) return null;
+  const records = Array.isArray(raw.records) ? [...new Set(raw.records.filter((d) => isDateStr(d)))].sort().slice(-400) : [];
+  const now = Date.now();
+  return {
+    id,
+    name,
+    records,
+    createdAt: Number.isFinite(raw.createdAt) ? raw.createdAt : now,
+    updatedAt: Number.isFinite(raw.updatedAt) ? raw.updatedAt : now,
+  };
+}
+
 class Store {
   constructor(dataDir) {
     this.dir = dataDir;
@@ -143,6 +173,7 @@ class Store {
     this.config = clone(DEFAULT_CONFIG);
     this.tasks = [];
     this.notes = [];
+    this.habits = [];
     this.team = { dispatches: [] };
     this.dida = { tasks: [], lists: [], fetchedAt: 0 };
     this.meta = {};
@@ -188,6 +219,7 @@ class Store {
       const raw = JSON.parse(await fsp.readFile(this.dataFile, 'utf8'));
       this.tasks = Array.isArray(raw.tasks) ? raw.tasks.map(normalizeTask).filter(Boolean) : [];
       this.notes = Array.isArray(raw.notes) ? raw.notes.map(normalizeNote).filter(Boolean) : [];
+      this.habits = Array.isArray(raw.habits) ? raw.habits.map(normalizeHabit).filter(Boolean) : [];
       this.team = {
         dispatches: raw.team && Array.isArray(raw.team.dispatches) ? raw.team.dispatches.map(normalizeDispatch).filter(Boolean) : [],
       };
@@ -202,6 +234,7 @@ class Store {
     } catch {
       this.tasks = [];
       this.notes = [];
+      this.habits = [];
       this.team = { dispatches: [] };
       this.dida = { tasks: [], lists: [], fetchedAt: 0 };
       this.meta = {};
@@ -271,7 +304,7 @@ class Store {
 
   async saveData() {
     this.dirty = false;
-    const out = { version: 1, tasks: this.tasks, notes: this.notes, team: this.team, dida: this.dida, meta: this.meta };
+    const out = { version: 1, tasks: this.tasks, notes: this.notes, habits: this.habits, team: this.team, dida: this.dida, meta: this.meta };
     await writeAtomic(this.dataFile, JSON.stringify(out));
   }
 
@@ -383,7 +416,7 @@ class Store {
     this.meta.localUpdatedAt = Date.now();
   }
 
-  addTask({ title, due, priority, notes, assignee } = {}) {
+  addTask({ title, due, priority, notes, assignee, repeat } = {}) {
     const t = String(title == null ? '' : title).replace(/\s+/g, ' ').trim().slice(0, 300);
     if (!t) throw new Error('任务内容不能为空');
     const now = Date.now();
@@ -396,6 +429,7 @@ class Store {
       due: isDateStr(due) ? due : null,
       priority: [0, 1, 2, 3].includes(priority) ? priority : 0,
       assignee: typeof assignee === 'string' ? assignee.replace(/\s+/g, ' ').trim().slice(0, 40) : '',
+      repeat: REPEAT_OPTIONS.includes(repeat) ? repeat : '',
       createdAt: now,
       updatedAt: now,
       deleted: false,
@@ -424,6 +458,7 @@ class Store {
     if ('due' in patch) t.due = isDateStr(patch.due) ? patch.due : null;
     if ('priority' in patch) t.priority = [0, 1, 2, 3].includes(patch.priority) ? patch.priority : 0;
     if ('assignee' in patch) t.assignee = typeof patch.assignee === 'string' ? patch.assignee.replace(/\s+/g, ' ').trim().slice(0, 40) : '';
+    if ('repeat' in patch) t.repeat = REPEAT_OPTIONS.includes(patch.repeat) ? patch.repeat : '';
     t.updatedAt = Date.now();
     this._touch();
     this.scheduleDataSave();
@@ -445,6 +480,42 @@ class Store {
     this._touch();
     this.scheduleDataSave();
     return t;
+  }
+
+  // ---------- 习惯打卡（习惯模块） ----------
+
+  addHabit(name) {
+    const n = String(name == null ? '' : name).replace(/\s+/g, ' ').trim().slice(0, 40);
+    if (!n) throw new Error('习惯名称不能为空');
+    if (this.habits.some((h) => h.name === n)) throw new Error('已经有同名的习惯了');
+    const now = Date.now();
+    const habit = { id: crypto.randomUUID(), name: n, records: [], createdAt: now, updatedAt: now };
+    this.habits.push(habit);
+    this.scheduleDataSave();
+    return habit;
+  }
+
+  toggleHabit(id, date) {
+    const h = this.habits.find((x) => x.id === id);
+    if (!h) throw new Error('习惯不存在或已删除');
+    const d = isDateStr(date) ? date : todayStr();
+    const i = h.records.indexOf(d);
+    if (i >= 0) h.records.splice(i, 1);
+    else {
+      h.records.push(d);
+      h.records.sort();
+    }
+    h.updatedAt = Date.now();
+    this.scheduleDataSave();
+    return h;
+  }
+
+  deleteHabit(id) {
+    const before = this.habits.length;
+    this.habits = this.habits.filter((h) => h.id !== id);
+    if (this.habits.length === before) throw new Error('习惯不存在或已删除');
+    this.scheduleDataSave();
+    return true;
   }
 
   deleteTask(id) {

@@ -1,6 +1,6 @@
 'use strict';
 
-const { parseDateStr } = require('../util/dates');
+const { parseDateStr, REPEAT_OPTIONS } = require('../util/dates');
 
 /** Shape a local task before it is written to or read from a sync snapshot. */
 function normalizeTask(raw) {
@@ -17,6 +17,8 @@ function normalizeTask(raw) {
     due: parseDateStr(raw.due) ? raw.due : null,
     priority: [0, 1, 2, 3].includes(raw.priority) ? raw.priority : 0,
     assignee: typeof raw.assignee === 'string' ? raw.assignee.trim().slice(0, 40) : '',
+    /** 重复规则（重复任务模块）：''=不重复 · daily / weekdays / weekly / monthly */
+    repeat: REPEAT_OPTIONS.includes(raw.repeat) ? raw.repeat : '',
     createdAt: num(raw.createdAt),
     updatedAt: num(raw.updatedAt),
     deleted: !!raw.deleted,
@@ -110,7 +112,7 @@ function mergeTasks(localTasks = [], remoteTasks = []) {
         tookRemote = true;
       } else {
         out.push(l);
-        if (lu > ru || l.deleted !== r.deleted || l.done !== r.done || l.title !== r.title || l.due !== r.due || l.priority !== r.priority || l.assignee !== r.assignee) {
+        if (lu > ru || l.deleted !== r.deleted || l.done !== r.done || l.title !== r.title || l.due !== r.due || l.priority !== r.priority || l.assignee !== r.assignee || l.repeat !== r.repeat) {
           localNeedsPush = true;
         }
       }

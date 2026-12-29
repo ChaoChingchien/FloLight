@@ -47,4 +47,50 @@ function parseDidaDate(str) {
   return Number.isNaN(t) ? null : new Date(t);
 }
 
-module.exports = { pad2, toDateStr, isDateStr, todayStr, parseDateStr, addDays, parseDidaDate };
+/** 重复任务的可选规则（空字符串 = 不重复） */
+const REPEAT_OPTIONS = ['', 'daily', 'weekdays', 'weekly', 'monthly'];
+
+function addMonthsClamped(dateStr, n) {
+  const dt = parseDateStr(dateStr);
+  if (!dt) return dateStr;
+  const y = dt.getFullYear();
+  const m = dt.getMonth();
+  const day = dt.getDate();
+  const last = new Date(y, m + n + 1, 0).getDate();
+  return toDateStr(new Date(y, m + n, Math.min(day, last)));
+}
+
+/**
+ * 重复任务完成后，下一次的到期日：从 due（没填则从今天）往后推一个周期，
+ * 并保证结果晚于今天（逾期很久的重复任务不会生成一个已过期的下一次）。
+ * @param {string|null} due YYYY-MM-DD
+ * @param {string} repeat daily | weekdays | weekly | monthly
+ * @param {string} [today] YYYY-MM-DD
+ * @returns {string|null}
+ */
+function nextRepeatDue(due, repeat, today = todayStr()) {
+  if (!REPEAT_OPTIONS.includes(repeat) || !repeat) return null;
+  const todayS = isDateStr(today) ? today : todayStr();
+  const base = isDateStr(due) ? due : todayS;
+  const step = (s) => {
+    if (repeat === 'daily') return addDays(s, 1);
+    if (repeat === 'weekly') return addDays(s, 7);
+    if (repeat === 'monthly') return addMonthsClamped(s, 1);
+    // weekdays：下一个周一到周五
+    let d = addDays(s, 1);
+    for (let i = 0; i < 7; i++) {
+      const wd = parseDateStr(d).getDay();
+      if (wd !== 0 && wd !== 6) return d;
+      d = addDays(d, 1);
+    }
+    return d;
+  };
+  let next = step(base);
+  for (let i = 0; i < 400 && next <= todayS; i++) next = step(next);
+  return next;
+}
+
+module.exports = {
+  pad2, toDateStr, isDateStr, todayStr, parseDateStr, addDays, parseDidaDate,
+  REPEAT_OPTIONS, nextRepeatDue,
+};

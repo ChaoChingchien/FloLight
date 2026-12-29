@@ -2187,3 +2187,352 @@ html[data-theme="dark"] .meta-team {
   color: var(--accent);
   font-weight: 600;
 }
+
+/* ==========================================================================
+   Optional modules: header wrapping, focus timer, habits, matrix
+   ========================================================================== */
+
+.mode-btn[hidden] {
+  display: none !important;
+}
+
+/* 可选模块开得多时（超过 3 个视图），把视图切换条换到标题栏第二行 */
+body.many-modes .hd {
+  flex-wrap: wrap;
+  row-gap: 6px;
+}
+
+body.many-modes .mode-seg {
+  order: 5;
+  flex: 1 0 100%;
+  display: flex;
+}
+
+body.many-modes .mode-btn {
+  flex: 1;
+  padding: 3px 0;
+}
+
+/* 专注 / 矩阵视图不需要底部输入栏 */
+body.view-focus .ft,
+body.view-matrix .ft {
+  display: none;
+}
+
+/* ---- Focus timer ---- */
+.focus-view {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 8px 18px 18px;
+  text-align: center;
+}
+.focus-kicker {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  color: var(--accent);
+}
+.focus-title {
+  max-width: 240px;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--ink-2);
+}
+.focus-clock {
+  font-variant-numeric: tabular-nums;
+  font-size: 46px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  line-height: 1.1;
+  color: var(--ink);
+}
+.focus-track {
+  width: 78%;
+  height: 6px;
+  border-radius: 99px;
+  background: var(--input-bg);
+  overflow: hidden;
+}
+.focus-track i {
+  display: block;
+  height: 100%;
+  border-radius: 99px;
+  background: linear-gradient(90deg, var(--accent), var(--pri-2));
+  transition: width 0.5s linear;
+}
+.focus-choices {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 7px;
+  margin: 4px 0 2px;
+}
+.focus-choice {
+  padding: 7px 13px;
+  border: 1px solid var(--line-strong);
+  border-radius: 99px;
+  background: var(--card-solid);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 650;
+  color: var(--ink);
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+.focus-choice:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+.focus-sub {
+  font-size: 11.5px;
+  line-height: 1.6;
+  color: var(--ink-3);
+}
+.focus-stats {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: 6px;
+  font-size: 11.5px;
+  color: var(--ink-2);
+}
+
+/* ---- Habits ---- */
+.habits-view {
+  flex: 1 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 4px 4px 10px;
+  overflow: visible;
+}
+.habits-summary {
+  padding: 4px 4px 8px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--ink-3);
+}
+.habit {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 9px 8px 9px 6px;
+  border-radius: 11px;
+  transition: background 0.15s ease;
+}
+.habit:hover {
+  background: var(--hover);
+}
+.habit-check {
+  flex: none;
+  width: 21px;
+  height: 21px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  border: 2px solid var(--check-idle);
+  background: transparent;
+  color: transparent;
+  cursor: pointer;
+  transition: all 0.16s ease;
+  padding: 0;
+}
+.habit-check:hover {
+  border-color: var(--accent);
+}
+.habit.done .habit-check {
+  border-color: var(--ok);
+  background: var(--ok);
+  color: #fff;
+}
+.habit-main {
+  flex: 1;
+  min-width: 0;
+}
+.habit-name {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.habit-meta {
+  margin-top: 2px;
+  font-size: 11px;
+  color: var(--ink-3);
+}
+.habit.done .habit-meta {
+  color: var(--ok);
+}
+.habit-dots {
+  flex: none;
+  display: flex;
+  gap: 3px;
+}
+.habit-dots i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--input-bg);
+  border: 1px solid var(--line);
+}
+.habit-dots i.on {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+.habit-dots i.today {
+  box-shadow: 0 0 0 2px var(--accent-soft);
+}
+.habit-del {
+  flex: none;
+  opacity: 0;
+}
+.habit:hover .habit-del,
+.habit-del:focus-visible {
+  opacity: 1;
+}
+.habits-tip {
+  margin-top: 10px;
+  padding: 6px 4px 0;
+  font-size: 10.5px;
+  color: var(--ink-3);
+  text-align: center;
+}
+
+/* ---- Eisenhower matrix ---- */
+.mx-grid {
+  flex: 1;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  grid-auto-rows: minmax(0, 1fr);
+  gap: 7px;
+  padding: 4px 10px 12px;
+  overflow: hidden;
+}
+.mx-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-height: 0;
+  min-width: 0;
+  padding: 8px 8px 7px;
+  border-radius: 11px;
+  background: var(--input-bg);
+  border: 1px solid var(--line);
+  overflow: hidden;
+}
+.mx-head {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.mx-title {
+  flex: 1;
+  min-width: 0;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.mx-count {
+  flex: none;
+  min-width: 17px;
+  padding: 0 5px;
+  border-radius: 99px;
+  background: var(--card-solid);
+  border: 1px solid var(--line);
+  font-size: 10.5px;
+  font-weight: 700;
+  text-align: center;
+  color: var(--ink-2);
+}
+.mx-hint {
+  font-size: 10px;
+  color: var(--ink-3);
+}
+.mx-q1 .mx-title {
+  color: var(--pri-3);
+}
+.mx-q2 .mx-title {
+  color: var(--pri-2);
+}
+.mx-q3 .mx-title {
+  color: var(--pri-1);
+}
+.mx-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 5px;
+  padding: 2px 0;
+  cursor: pointer;
+  border-radius: 6px;
+}
+.mx-item:hover {
+  background: var(--hover);
+}
+.mx-check {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  margin-top: 1px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  border: 1.5px solid var(--check-idle);
+  background: transparent;
+  color: transparent;
+  cursor: pointer;
+}
+.mx-check:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.mx-name {
+  flex: 1;
+  min-width: 0;
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--ink);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.mx-empty {
+  margin-top: 6px;
+  font-size: 11px;
+  color: var(--ink-3);
+}
+.mx-more {
+  margin-top: 2px;
+  font-size: 10.5px;
+  color: var(--ink-3);
+}
+.editor-row select.editor-repeat {
+  flex: 0.95;
+}
+
+/* 专注 / 习惯 / 矩阵视图：隐藏属于待办视图的筛选页签与进度条 */
+body.view-focus .sub,
+body.view-habits .sub,
+body.view-matrix .sub {
+  display: none;
+}
+
+/* 习惯视图：底部输入栏只留输入框与添加按钮（日期对习惯无意义） */
+body.view-habits .due-btn,
+body.view-habits .due-clear,
+body.view-habits #duePicker {
+  display: none;
+}

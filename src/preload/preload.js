@@ -43,6 +43,19 @@ contextBridge.exposeInMainWorld('floatdo', {
     meeting: (payload) => invoke('ai:meeting', payload),
   },
 
+  // 可选模块：专注计时（focus）
+  focus: {
+    start: (minutes) => invoke('focus:start', { minutes }),
+    cancel: () => invoke('focus:cancel'),
+  },
+
+  // 可选模块：习惯打卡（habits）
+  habits: {
+    add: (name) => invoke('habit:add', { name }),
+    toggle: (id, date) => invoke('habit:toggle', id, date),
+    remove: (id) => invoke('habit:delete', id),
+  },
+
   // config
   configSet: (path, value) => invoke('config:set', path, value),
   secretSet: (key, value) => invoke('secret:set', key, value),
