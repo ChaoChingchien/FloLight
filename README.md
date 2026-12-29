@@ -86,16 +86,27 @@ npm run package -- --zip   # 额外生成 zip 方便拷贝分发
 
 | 命令 | 作用 |
 |---|---|
-| `npm test` | 运行 93 个单元测试 / 端到端测试（无需 Electron 图形环境） |
+| `npm test` | 运行 100 个单元测试 / 端到端测试（无需 Electron 图形环境） |
 | `npm run icons` | 用纯 Python 标准库重新生成 `assets/` 下的图标（需要 Python 3） |
 
 ---
 
 ## 配置指南
 
-### 一、连接滴答清单（OAuth 授权，约 3 分钟）
+### 一、连接滴答清单（API 口令直接登录，约 1 分钟）
 
-浮签通过滴答清单官方**开放 API** 读取任务，因此需要你注册一个免费的应用来获得 `Client ID` / `Client Secret`（它们只保存在你自己的电脑上）。
+浮签通过滴答清单官方**开放 API** 读取任务。有两种接入方式——**推荐方式一，不用注册开发者应用**。
+
+#### 方式一：用滴答清单网页版生成的「API 口令」直接登录（推荐）
+
+1. 在浮签「设置 → 滴答清单」点「打开滴答清单网页版」（或自行打开 <https://dida365.com> / <https://ticktick.com>）并登录。
+2. 点右上角头像 → **设置** → **账户与安全**，找到 **API 口令**（国际版叫 API Token），创建并复制。
+3. 回到浮签设置页，把口令粘贴到「API 口令」输入框，点「用口令直接登录」——浮签会立即验证并拉取你的清单和未完成任务。
+4. 口令只保存在这台电脑上（系统加密存储）；在网页版重新生成或撤销后旧口令失效，回来换一个即可。不再使用时点「断开连接」。
+
+#### 方式二：开放平台应用授权（OAuth，可选，约 3 分钟）
+
+如果你已经注册过滴答开发者应用，或想走 OAuth 授权：需要自己创建一个免费应用拿到 `Client ID` / `Client Secret`（它们只保存在你自己的电脑上）。
 
 1. 打开开发者站点并登录：
    - 国内版（滴答清单）：<https://developer.dida365.com>
@@ -192,7 +203,20 @@ npm run package -- --zip   # 额外生成 zip 方便拷贝分发
 
 ### 六、AI 工作台
 
-打开「设置 → AI 助手」，任选服务商（OpenAI / DeepSeek / 通义千问 / Kimi / 智谱 / Groq / Ollama 本地模型 / 自定义 OpenAI 兼容接口），确认 Base URL 与模型名，填上自己的 API Key，点「测试连接」即可。API Key 用系统加密存在本机 `secrets.dat`，请求从这台电脑直发你填写的接口。
+打开「设置 → AI 助手」，任选服务商（Magpie 本机网关 / OpenAI / DeepSeek / 通义千问 / Kimi / 智谱 / Groq / Ollama 本地模型 / 自定义 OpenAI 兼容接口），确认 Base URL 与模型名，填上自己的 API Key，点「测试连接」即可。API Key 用系统加密存在本机 `secrets.dat`，请求从这台电脑直发你填写的接口。
+
+#### 用本机 Magpie 一键接入（推荐，免 Key、含语音转写）
+
+如果你电脑上跑着 [Magpie](https://usemagpie.ai)（本机 AI 网关，默认 `127.0.0.1:3425`，它把你在用的订阅/Key/本地模型统一成 OpenAI 兼容接口）：
+
+1. 打开「设置 → AI 助手」，浮签会自动探测本机 Magpie，顶部出现「检测到本机正在运行 Magpie v…」横幅。
+2. 点「一键使用本机 Magpie」：自动填好接口地址，并从网关拉取模型列表，自动选好一个对话模型和一个语音转写模型（如 `minimax-code/MiniMax-Transcribe`），再点「保存」「测试连接」即可。
+3. 想换模型：点模型输入框或下方的「从列表选择」下拉，列表就是 Magpie 里当前可用的全部模型（`provider/model` 或 `auto/...` 路由组）；Magpie 里增删了模型，回来点「从端点拉取模型」刷新。
+4. API Key 可以留空（本机 Magpie 接受任意 key，浮签默认用 `magpie-floatdo` 标识自己，方便在 Magpie 的用量里区分）。
+
+#### 从端点拉取模型（所有服务商通用）
+
+设置页「从端点拉取模型」会对当前填写的接口发 `GET {Base URL}/models`，把返回的模型列进输入框候选与下拉选择；对 Magpie 还会额外请求 `?kind=all`，自动把**语音转写模型**（`kind: transcription`）单独挑出来填进「语音转写模型」，不用手敲模型名。普通服务商没标 kind 时，会按 `whisper / transcribe / asr` 等命名猜哪些是转写模型。拉取失败会给出中文原因（地址不通、401、没有 `/models` 接口等）。
 
 浮窗顶部切到「AI」：
 
@@ -206,7 +230,7 @@ npm run package -- --zip   # 额外生成 zip 方便拷贝分发
 
 **录音纪要**说明：
 
-- 转写走 OpenAI 兼容的 `POST {Base URL}/audio/transcriptions`（multipart 上传），所以需要服务商支持该接口：OpenAI 的 `whisper-1` / `gpt-4o-mini-transcribe`、Groq 的 `whisper-large-v3-turbo`、SiliconFlow、或者本地的 whisper.cpp / faster-whisper server（填本地 Base URL 即可）；在「设置 → AI 助手 → 语音转写模型」里填写转写模型名（OpenAI / Groq 预设会自动填好）。
+- 转写走 OpenAI 兼容的 `POST {Base URL}/audio/transcriptions`（multipart 上传），所以需要服务商支持该接口：**本机 Magpie**（自带转写模型如 `minimax-code/MiniMax-Transcribe`，一键接入即可用）、OpenAI 的 `whisper-1` / `gpt-4o-mini-transcribe`、Groq 的 `whisper-large-v3-turbo`、SiliconFlow、或者本地的 whisper.cpp / faster-whisper server（填本地 Base URL 即可）；转写模型在「设置 → AI 助手 → 语音转写模型」里填写或从「从端点拉取模型」自动挑选（OpenAI / Groq 预设会自动填好）。本机 Ollama 只跑对话/向量模型，不提供语音转写；本机要离线转写可以装 whisper.cpp / faster-whisper 并填它们的本地地址。
 - 录音文件只在你点击「开始转写并分析」时上传到你配置的服务；单个文件上限 24 MB。转写完成后，转写稿会一起交给同一个 AI 服务整理纪要。
 - 行动项的负责人从转写内容里识别（「小王你来跟」「李四负责」等），识别不到就留空；加入待办后任务上会显示 `@负责人` 标签，同步到手机 / 另一台电脑也保留。
 - 「复制派发清单」会生成一段纯文本（会议标题、摘要、决定、按负责人排列的行动项与截止日期），可以直接贴到微信 / 钉钉 / 飞书群里布置工作。

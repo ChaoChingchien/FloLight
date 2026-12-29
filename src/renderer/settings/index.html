@@ -163,6 +163,31 @@
             </div>
           </div>
 
+          <!-- 方式一：API 口令直接登录（推荐，免申请应用） -->
+          <div class="card" id="didaTokenCard">
+            <h2 class="card-title">方式一：用 API 口令直接登录 <span class="field-hint text-ok" style="font-weight:500">推荐 · 不用申请开发者应用</span></h2>
+            <p class="card-desc">在滴答清单网页版「头像 → 设置 → 账户与安全 → API 口令」创建一个口令，粘贴到这里就能直接连上，浮签会用你的账号拉取清单和未完成任务。</p>
+            <div class="field">
+              <label class="field-label" for="didaToken">API 口令</label>
+              <input class="input mono" id="didaToken" type="password" placeholder="粘贴从滴答清单网页版复制的 API 口令" autocomplete="off" spellcheck="false" />
+              <div class="field-hint" id="didaTokenHint"></div>
+            </div>
+            <div class="btn-row">
+              <button class="btn btn-primary" id="btnDidaTokenLogin">用口令直接登录</button>
+              <button class="btn btn-ghost" id="btnDidaOpenWeb">打开滴答清单网页版</button>
+              <span class="field-hint" id="didaTokenResult" style="margin-left:4px"></span>
+            </div>
+            <details class="fold">
+              <summary>怎么获取 API 口令？（1 分钟）</summary>
+              <ol class="steps">
+                <li>点上面的「打开滴答清单网页版」（或自己打开 <span class="mono">dida365.com</span> / <span class="mono">ticktick.com</span>）并登录。</li>
+                <li>点右上角头像 → <b>设置</b> → <b>账户与安全</b>，找到 <b>API 口令</b>，创建并复制。</li>
+                <li>回到这里粘贴口令，点「用口令直接登录」，浮签会立刻验证并拉取任务。</li>
+              </ol>
+              <div class="field-hint" style="margin-top:10px">口令只保存在这台电脑上（系统加密存储），和 OAuth 授权一样只能读取任务、把浮窗里勾选的任务标记完成；在网页版重新生成或撤销后旧口令会失效，回来换一个即可。国际版 TickTick 在「设置 → Account → API Token」里生成。</div>
+            </details>
+          </div>
+
           <div class="banner info" id="didaAuthBanner" hidden>
             <div class="row-main">
               <strong class="banner-title">请在浏览器中完成滴答清单授权</strong>
@@ -176,8 +201,8 @@
           </div>
 
           <div class="card">
-            <h2 class="card-title">应用凭据</h2>
-            <p class="card-desc">滴答清单的开放接口需要你自己注册一个免费应用，拿到 Client ID 和 Client Secret（只需做一次，约 3 分钟）。凭据只保存在这台电脑上。</p>
+            <h2 class="card-title">方式二：开放平台应用授权（OAuth，可选）</h2>
+            <p class="card-desc">不想用 API 口令、或者你是自己注册过滴答开发者应用的，可以继续走 OAuth：填下面这个应用的 Client ID 和 Client Secret（在开发者中心免费创建，约 3 分钟）。凭据只保存在这台电脑上。</p>
             <div class="field">
               <div class="field-label">账号版本</div>
               <div class="seg" id="didaRegionSeg" role="radiogroup" aria-label="账号版本">
@@ -623,7 +648,18 @@
         <!-- ============================ AI 助手 ============================ -->
         <section class="page" data-page="ai" hidden>
           <div class="banner info">
-            <div>浮签的 AI 能力由<strong>你自己的大模型服务</strong>驱动：请求从这台电脑直接发往下面填写的接口地址，不经过任何中转（浮签没有服务器）。API Key 使用系统加密存储保存在本机。任何兼容 OpenAI <span class="mono">/chat/completions</span> 的服务都能用。</div>
+            <div>浮签的 AI 能力由<strong>你自己的大模型服务</strong>驱动：请求从这台电脑直接发往下面填写的接口地址，不经过任何中转（浮签没有服务器）。API Key 使用系统加密存储保存在本机。任何兼容 OpenAI <span class="mono">/chat/completions</span> 的服务都能用。装了 <b>Magpie</b>？选「Magpie」预设，浮签会自动连上本机网关并拉取模型列表（含语音转写模型）。</div>
+          </div>
+
+          <div class="banner info" id="magpieBanner" hidden>
+            <div class="row-main">
+              <strong class="banner-title" id="magpieBannerTitle">检测到本机正在运行 Magpie</strong>
+              <div id="magpieBannerText"></div>
+              <div class="btn-row" style="margin-top:8px">
+                <button class="btn btn-primary btn-sm" id="btnMagpieUse">一键使用本机 Magpie</button>
+                <button class="btn btn-ghost btn-sm" id="btnMagpieRecheck">重新检测</button>
+              </div>
+            </div>
           </div>
 
           <div class="card">
@@ -631,7 +667,7 @@
             <div class="field">
               <div class="field-label">服务商</div>
               <select class="input select-short" id="aiProvider" aria-label="服务商"></select>
-              <div class="field-hint">选择后会自动填入对应的接口地址与推荐模型，可以再手动修改</div>
+              <div class="field-hint">选择后会自动填入对应的接口地址与推荐模型，可以再手动修改；填好接口地址后可以点「从端点拉取模型」直接选模型</div>
             </div>
             <div class="field">
               <div class="field-label">接口地址（Base URL）</div>
@@ -639,22 +675,30 @@
             </div>
             <div class="field">
               <div class="field-label">模型名称</div>
-              <input class="input mono" id="aiModel" placeholder="gpt-4o-mini" spellcheck="false" autocomplete="off" />
+              <input class="input mono" id="aiModel" list="aiModelList" placeholder="gpt-4o-mini" spellcheck="false" autocomplete="off" />
+              <datalist id="aiModelList"></datalist>
+              <select class="input select-short" id="aiModelPick" hidden aria-label="从拉取到的模型里选择"></select>
             </div>
             <div class="field">
               <div class="field-label">语音转写模型（「录音纪要」用到，可选）</div>
-              <input class="input mono" id="aiTranscribeModel" placeholder="whisper-1" spellcheck="false" autocomplete="off" />
-              <div class="field-hint">需要服务商支持 <span class="mono">/audio/transcriptions</span> 接口：OpenAI 的 whisper-1 / gpt-4o-mini-transcribe、Groq 的 whisper-large-v3-turbo、SiliconFlow、本地 whisper 服务等；不用录音功能可以留空</div>
+              <input class="input mono" id="aiTranscribeModel" list="aiTranscribeList" placeholder="whisper-1" spellcheck="false" autocomplete="off" />
+              <datalist id="aiTranscribeList"></datalist>
+              <select class="input select-short" id="aiTranscribePick" hidden aria-label="从拉取到的转写模型里选择"></select>
+              <div class="field-hint">需要服务商支持 <span class="mono">/audio/transcriptions</span> 接口：本机 Magpie（如 <span class="mono">minimax-code/MiniMax-Transcribe</span>）、OpenAI 的 whisper-1 / gpt-4o-mini-transcribe、Groq 的 whisper-large-v3-turbo、SiliconFlow、本地 whisper 服务等；点「从端点拉取模型」会自动挑出可用的转写模型。不用录音功能可以留空</div>
             </div>
             <div class="field">
               <div class="field-label">API Key</div>
-              <input class="input" id="aiApiKey" type="password" placeholder="sk-……（Ollama 等本地服务可留空）" autocomplete="off" spellcheck="false" />
+              <input class="input" id="aiApiKey" type="password" placeholder="sk-……（Magpie、Ollama 等本机服务可留空）" autocomplete="off" spellcheck="false" />
               <div class="field-hint" id="aiKeyHint"></div>
             </div>
             <div class="btn-row">
               <button class="btn btn-primary" id="btnAiSave">保存</button>
+              <button class="btn btn-ghost" id="btnAiFetchModels">从端点拉取模型</button>
               <button class="btn btn-ghost" id="btnAiTest">测试连接</button>
-              <span class="field-hint" id="aiResult" style="margin-left:4px"></span>
+              <span class="field-hint" id="aiFetchResult" style="margin-left:4px"></span>
+            </div>
+            <div class="btn-row" style="margin-top:6px">
+              <span class="field-hint" id="aiResult"></span>
             </div>
           </div>
 

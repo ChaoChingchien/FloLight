@@ -824,7 +824,7 @@
     wrap.append(
       art,
       h('div', { class: 'empty-title' }, '让 AI 当你的工作搭档'),
-      h('div', { class: 'empty-sub' }, '接入你自己的大模型（OpenAI、DeepSeek、通义千问、Kimi、本地 Ollama 都可以），浮签就能帮你排优先级、拆解任务、整理笔记。'),
+      h('div', { class: 'empty-sub' }, '接入你自己的大模型（本机 Magpie 一键接入，也支持 OpenAI、DeepSeek、通义千问、Kimi、Ollama 等），浮签就能帮你排优先级、拆解任务、整理笔记与会议录音。'),
       h('div', { class: 'empty-actions' }, h('button', { class: 'btn btn-primary', onclick: () => api.openSettings('ai') }, '去配置 AI 助手')),
     );
     return wrap;

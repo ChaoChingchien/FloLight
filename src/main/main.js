@@ -32,7 +32,9 @@ const { applyFilter, normalizeFilter, evaluateTask } = require('./dida/filter');
 const { todayStr } = require('./util/dates');
 const { pickDueReminders, pruneReminderKeys, reminderMessage } = require('./reminders');
 const {
-  AI_PRESETS, AiError, chat: aiChatOnce, transcribe: aiTranscribe, buildChatMessages, buildBriefMessages, buildBreakdownMessages,
+  AI_PRESETS, MAGPIE_DEFAULT_KEY, AiError, chat: aiChatOnce, transcribe: aiTranscribe,
+  listModels: aiListModels, detectMagpie: aiDetectMagpie, isMagpieEndpoint,
+  buildChatMessages, buildBriefMessages, buildBreakdownMessages,
   buildPolishMessages, buildMeetingMessages, parseBreakdown, parseMeeting, titleFromReply,
 } = require('./ai');
 const {
@@ -245,6 +247,8 @@ function buildState() {
       clientId: cfg.dida.clientId,
       redirectUri: cfg.dida.redirectUri,
       hasClientSecret: store.hasSecret('dida.clientSecret'),
+      /** '' 未连接 · 'oauth' 开放平台应用授权 · 'token' 网页版 API 口令 */
+      authMode: cfg.dida.authMode || '',
       autoRefreshMin: cfg.dida.autoRefreshMin,
       tokenExpiresAt: cfg.dida.tokenExpiresAt,
       lists: store.dida.lists,
@@ -678,6 +682,7 @@ async function completeDidaAuth(code, creds) {
   store.setSecret('dida.accessToken', data.access_token);
   if (data.refresh_token) store.setSecret('dida.refreshToken', data.refresh_token);
   store.config.dida.connected = true;
+  store.config.dida.authMode = 'oauth';
   store.config.dida.tokenObtainedAt = now;
   store.config.dida.tokenExpiresAt = now + expiresIn * 1000;
   runtime.dida.needsAuth = false;
@@ -842,6 +847,7 @@ async function didaDisconnect() {
   store.setSecret('dida.accessToken', '');
   store.setSecret('dida.refreshToken', '');
   store.config.dida.connected = false;
+  store.config.dida.authMode = '';
   store.config.dida.tokenObtainedAt = 0;
   store.config.dida.tokenExpiresAt = 0;
   runtime.dida.needsAuth = false;
@@ -1277,7 +1283,11 @@ const ALLOWED_SECRET_SET = [
 
 function aiCreds() {
   const a = store.config.ai || {};
-  return { baseUrl: a.baseUrl, model: a.model, transcribeModel: a.transcribeModel || '', apiKey: store.getSecret('ai.apiKey') };
+  const baseUrl = a.baseUrl || '';
+  let apiKey = store.getSecret('ai.apiKey');
+  // 本机 Magpie 网关接受任意 key：用户没填时用 magpie-floatdo，方便在 Magpie 的用量里认出浮签
+  if (!apiKey && isMagpieEndpoint(baseUrl)) apiKey = MAGPIE_DEFAULT_KEY;
+  return { baseUrl, model: a.model, transcribeModel: a.transcribeModel || '', apiKey };
 }
 
 /** 本地 Ollama 之类不需要 API Key；其它服务需要填写 Key */
@@ -1541,14 +1551,33 @@ function registerIpc() {
 
   handle('ai:test', async () => {
     requireAi();
+    // 不限制 max_tokens：推理类模型（如 Magpie 路由到的 deepseek / gpt 系）会先用 token 思考，限太小会得到空回复
     const r = await aiChatOnce({
       ...aiCreds(),
       messages: [{ role: 'user', content: '请只回复两个字：可用' }],
-      maxTokens: 16,
-      timeoutMs: 30000,
+      timeoutMs: 45000,
       temperature: 0,
     });
     return { ok: true, reply: r.content, model: r.model };
+  });
+
+  // 从端点拉取模型列表（GET {baseUrl}/models）；设置页用来做下拉选择
+  handle('ai:listModels', async (payload = {}) => {
+    const saved = aiCreds();
+    const baseUrl = typeof payload.baseUrl === 'string' && payload.baseUrl.trim() ? payload.baseUrl.trim() : saved.baseUrl;
+    let apiKey = typeof payload.apiKey === 'string' ? payload.apiKey.trim() : '';
+    if (!apiKey) {
+      const sameAsSaved = String(baseUrl).trim() === String(saved.baseUrl || '').trim();
+      apiKey = sameAsSaved ? saved.apiKey : isMagpieEndpoint(baseUrl) ? MAGPIE_DEFAULT_KEY : store.getSecret('ai.apiKey');
+    }
+    const r = await aiListModels({ baseUrl, apiKey });
+    return { ok: true, ...r };
+  });
+
+  // 探测本机是否在运行 Magpie 网关（127.0.0.1:3425，读 ~/.config/magpie/settings.json 的端口）
+  handle('ai:detectMagpie', async () => {
+    const r = await aiDetectMagpie();
+    return { ok: true, ...r };
   });
 
   handle('ai:audioPick', async () => {
@@ -1594,6 +1623,7 @@ function registerIpc() {
       store.setSecret('dida.accessToken', '');
       store.setSecret('dida.refreshToken', '');
       store.config.dida.connected = false;
+      store.config.dida.authMode = '';
       store.config.dida.tokenObtainedAt = 0;
       store.config.dida.tokenExpiresAt = 0;
       runtime.dida.needsAuth = false;
@@ -1608,6 +1638,7 @@ function registerIpc() {
       store.setSecret('dida.accessToken', '');
       store.setSecret('dida.refreshToken', '');
       store.config.dida.connected = false;
+      store.config.dida.authMode = '';
       store.config.dida.tokenObtainedAt = 0;
       store.config.dida.tokenExpiresAt = 0;
       runtime.dida.needsAuth = false;
@@ -1742,6 +1773,7 @@ function registerIpc() {
       store.setSecret('dida.accessToken', '');
       store.setSecret('dida.refreshToken', '');
       store.config.dida.connected = false;
+      store.config.dida.authMode = '';
       store.config.dida.tokenObtainedAt = 0;
       store.config.dida.tokenExpiresAt = 0;
       runtime.dida.needsAuth = false;
@@ -1778,6 +1810,65 @@ function registerIpc() {
   });
 
   handle('dida:disconnect', async () => didaDisconnect());
+
+  // 直接用滴答清单网页版里生成的「API 口令」登录（不需要注册开发者应用）
+  handle('dida:tokenLogin', async (payload = {}) => {
+    const p = typeof payload === 'string' ? { token: payload } : payload || {};
+    const token = String(p.token == null ? '' : p.token).trim().replace(/^Bearer\s+/i, '').trim();
+    if (!token) throw new AppError('请先粘贴滴答清单网页版里生成的 API 口令');
+    if (/\s/.test(token)) throw new AppError('API 口令中间不应该有空格或换行，请确认复制完整');
+    if (token.length < 8) throw new AppError('API 口令看起来不完整，请重新复制');
+    const region = p.region === 'intl' || p.region === 'cn' ? p.region : store.config.dida.region;
+    if (region !== store.config.dida.region) {
+      store.setConfigPath('dida.region', region);
+      store.setSecret('dida.accessToken', '');
+      store.setSecret('dida.refreshToken', '');
+      store.config.dida.connected = false;
+      store.config.dida.authMode = '';
+      runtime.recentDone = [];
+      store.clearDidaMirror();
+      cancelDidaAuth();
+    }
+    const client = new DidaClient({ region, accessToken: token });
+    let projects;
+    try {
+      projects = await client.listProjects();
+    } catch (err) {
+      if (err instanceof DidaApiError && err.status === 401) {
+        throw new AppError('API 口令无效或已过期（401）：请确认复制完整，或到滴答清单网页版重新生成一个');
+      }
+      if (err instanceof DidaApiError && err.status === 403) {
+        throw new AppError('这个 API 口令没有任务读写权限（403）：请确认它来自滴答清单网页版「设置 → 账户与安全 → API 口令」');
+      }
+      throw err;
+    }
+    const now = Date.now();
+    store.setSecret('dida.accessToken', token);
+    store.setSecret('dida.refreshToken', '');
+    store.config.dida.connected = true;
+    store.config.dida.authMode = 'token';
+    store.config.dida.tokenObtainedAt = now;
+    store.config.dida.tokenExpiresAt = 0; // API 口令不过期；失效时刷新会拿到 401 并提示重新登录
+    runtime.dida.needsAuth = false;
+    runtime.dida.lastError = null;
+    await store.saveSecrets();
+    await store.saveConfig();
+    broadcast();
+    let summary = null;
+    try {
+      summary = await refreshDida({ reason: 'token' });
+    } catch (err) {
+      runtime.dida.lastError = toMessage(err);
+    }
+    const extra = summary && summary.total >= 0 ? `：拉取到 ${summary.total} 项待办${summary.hidden ? `，按工作筛选隐藏 ${summary.hidden} 项` : ''}` : '';
+    return { ok: true, projects: Array.isArray(projects) ? projects.length : 0, toast: `已用 API 口令连接滴答清单${extra}` };
+  });
+
+  handle('dida:openWeb', async () => {
+    const url = store.config.dida.region === 'intl' ? 'https://ticktick.com/webapp/' : 'https://dida365.com/webapp/';
+    await shell.openExternal(url);
+    return { ok: true, url };
+  });
 
   // ---- filter ----
   handle('filter:preview', (rules) => {

@@ -3,7 +3,8 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const {
-  AI_PRESETS, AiError, normalizeBaseUrl, chatCompletionsUrl, chat,
+  AI_PRESETS, AiError, normalizeBaseUrl, chatCompletionsUrl, isLocalEndpoint, isMagpieEndpoint,
+  listModels, detectMagpie, chat,
   contextToText, buildChatMessages, buildBriefMessages, buildBreakdownMessages, buildPolishMessages,
   parseBreakdown, titleFromReply, BRIEF_PROMPT, WEEKLY_PROMPT,
 } = require('../src/main/ai');
@@ -334,4 +335,109 @@ test('parseMeeting handles plain JSON, fenced JSON and sloppy fields', () => {
   assert.equal(parseMeeting('[1,2,3]'), null);
   assert.equal(parseMeeting('{}'), null);
   assert.equal(parseMeeting(''), null);
+});
+
+// ---------------------------------------------------------------------------
+// Magpie 本机网关 与 模型列表
+// ---------------------------------------------------------------------------
+
+function jsonRes(obj, status = 200) {
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    async text() {
+      return JSON.stringify(obj);
+    },
+    async json() {
+      return obj;
+    },
+  };
+}
+
+test('AI_PRESETS includes Magpie preset pointing at the local gateway', () => {
+  assert.ok(AI_PRESETS.magpie, 'magpie preset exists');
+  assert.equal(AI_PRESETS.magpie.baseUrl, 'http://127.0.0.1:3425/v1');
+  assert.match(AI_PRESETS.magpie.label, /Magpie/);
+});
+
+test('isLocalEndpoint / isMagpieEndpoint recognise local addresses', () => {
+  assert.equal(isLocalEndpoint('http://127.0.0.1:3425/v1'), true);
+  assert.equal(isLocalEndpoint('http://localhost:11434/v1'), true);
+  assert.equal(isLocalEndpoint('https://api.openai.com/v1'), false);
+  assert.equal(isLocalEndpoint('not a url'), false);
+  assert.equal(isMagpieEndpoint('http://127.0.0.1:3425/v1'), true);
+  assert.equal(isMagpieEndpoint('http://localhost:3425/v1'), true);
+  assert.equal(isMagpieEndpoint('http://127.0.0.1:11434/v1'), false);
+  assert.equal(isMagpieEndpoint('https://api.openai.com/v1'), false);
+});
+
+test('listModels separates chat and transcription models for Magpie (?kind=all)', async () => {
+  const fetch = fakeFetch(() =>
+    jsonRes({
+      data: [
+        { id: 'auto/deepseek-v4.1-flash', kind: 'chat', owned_by: 'commandcode', display_name: 'DeepSeek V4.1 Flash' },
+        { id: 'kimi/k3.1-pro', owned_by: 'kimi' }, // 没写 kind，按对话模型处理
+        { id: 'minimax-code/MiniMax-Transcribe', kind: 'transcription', owned_by: 'minimax-code', display_name: 'MiniMax Transcribe' },
+        { id: 'modelscope/Qwen-Image-Edit', kind: 'image' }, // 既不是对话也不是转写
+        { id: 'auto/deepseek-v4.1-flash', kind: 'chat' }, // 重复 id 只留一个
+        { id: '' },
+      ],
+    }),
+  );
+  const r = await listModels({ baseUrl: 'http://127.0.0.1:3425/v1', apiKey: 'magpie-floatdo', fetchImpl: fetch });
+  assert.equal(fetch.calls.length, 1);
+  assert.equal(fetch.calls[0].url, 'http://127.0.0.1:3425/v1/models?kind=all');
+  assert.equal(fetch.calls[0].init.method, 'GET');
+  assert.equal(fetch.calls[0].init.headers.authorization, 'Bearer magpie-floatdo');
+  assert.equal(r.total, 4);
+  assert.deepEqual(r.chat, ['auto/deepseek-v4.1-flash', 'kimi/k3.1-pro']);
+  assert.deepEqual(r.transcription, ['minimax-code/MiniMax-Transcribe']);
+  const tr = r.models.find((m) => m.id === 'minimax-code/MiniMax-Transcribe');
+  assert.equal(tr.kind, 'transcription');
+  assert.equal(tr.owner, 'minimax-code');
+});
+
+test('listModels falls back to /models when ?kind=all is rejected, and guesses whisper models', async () => {
+  const fetch = fakeFetch((url) => {
+    if (url.includes('kind=all')) return jsonRes({ error: { message: 'unknown query' } }, 400);
+    return jsonRes({ data: [{ id: 'gpt-4o-mini' }, { id: 'whisper-1' }, { id: 'tts-1' }] });
+  });
+  const r = await listModels({ baseUrl: 'https://api.example.com/v1', apiKey: 'sk-x', fetchImpl: fetch });
+  assert.equal(fetch.calls.length, 2);
+  assert.equal(fetch.calls[1].url, 'https://api.example.com/v1/models');
+  assert.deepEqual(r.chat, ['gpt-4o-mini', 'whisper-1', 'tts-1']);
+  assert.deepEqual(r.transcription, ['whisper-1']);
+});
+
+test('listModels explains 401 and network failures in Chinese', async () => {
+  const fetch401 = fakeFetch(() => jsonRes({ error: { message: 'invalid token' } }, 401));
+  await assert.rejects(() => listModels({ baseUrl: 'http://127.0.0.1:3425/v1', fetchImpl: fetch401 }), /401\/403/);
+  const fetchNet = fakeFetch(() => {
+    throw Object.assign(new Error('fetch failed'), { code: 'ECONNREFUSED' });
+  });
+  await assert.rejects(() => listModels({ baseUrl: 'http://127.0.0.1:3425/v1', fetchImpl: fetchNet }), /无法连接接口地址/);
+});
+
+test('detectMagpie reads /api/hello and reports the gateway base URL', async () => {
+  const seen = [];
+  const fetch = async (url) => {
+    seen.push(url);
+    if (url === 'http://127.0.0.1:3425/api/hello') return jsonRes({ name: 'magpie', version: '0.1.7656' });
+    return jsonRes({ error: 'nope' }, 404);
+  };
+  const r = await detectMagpie({ fetchImpl: fetch, ports: [3425] });
+  assert.equal(r.found, true);
+  assert.equal(r.version, '0.1.7656');
+  assert.equal(r.port, 3425);
+  assert.equal(r.baseUrl, 'http://127.0.0.1:3425/v1');
+  assert.ok(seen.includes('http://127.0.0.1:3425/api/hello'));
+
+  const none = await detectMagpie({
+    fetchImpl: async () => {
+      throw new Error('ECONNREFUSED');
+    },
+    ports: [3425],
+  });
+  assert.equal(none.found, false);
+  assert.equal(none.baseUrl, 'http://127.0.0.1:3425/v1');
 });

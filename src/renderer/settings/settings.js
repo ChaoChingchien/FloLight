@@ -39,6 +39,11 @@
     gdAuthUrl: '',
     opacityTimer: null,
     toastTimer: null,
+    magpie: null,
+    magpieChecked: false,
+    magpieChecking: false,
+    aiModels: { chat: [], transcription: [], total: 0 },
+    aiFetching: false,
   };
 
   // ---------------------------------------------------------------------
@@ -146,6 +151,11 @@
     if (tab === 'filter') {
       renderFilter();
       refreshPreview();
+    }
+    if (tab === 'ai') {
+      // 每次打开 AI 页都重新探测一下本机 Magpie（可能刚启动）
+      ui.magpieChecked = false;
+      detectMagpie();
     }
   }
 
@@ -274,21 +284,23 @@
         const e = new Date(d.tokenExpiresAt);
         parts.push(`授权有效期至 ${e.getFullYear()}年${e.getMonth() + 1}月${e.getDate()}日`);
       }
-      const info = { cls: 'ok', title: '已连接滴答清单', parts, error: d.lastError || null };
+      if (d.authMode === 'token') parts.push('API 口令登录');
+      const info = { cls: 'ok', title: d.authMode === 'token' ? '已连接滴答清单（API 口令）' : '已连接滴答清单', parts, error: d.lastError || null };
       return info;
     }
     if (d.hasToken || d.needsAuth) {
+      const byToken = d.authMode === 'token';
       return {
         cls: 'err',
-        title: d.needsAuth ? '授权已失效，需要重新授权' : '未连接滴答清单',
-        parts: [d.lastError || '请点击「重新授权」重新登录滴答清单。'],
+        title: d.needsAuth ? (byToken ? 'API 口令已失效，请重新登录' : '授权已失效，需要重新授权') : '未连接滴答清单',
+        parts: [d.lastError || (byToken ? '请重新粘贴一个有效的 API 口令，或点上方「断开连接」后重新登录。' : '请重新粘贴 API 口令，或点「重新授权」重新登录滴答清单。')],
         error: d.lastError && !d.needsAuth ? d.lastError : null,
       };
     }
     return {
       cls: '',
       title: '未连接滴答清单',
-      parts: ['填好下面的应用凭据并完成授权后，浮签会自动拉取你的清单和未完成任务。'],
+      parts: ['用上面「方式一」粘贴 API 口令即可直接登录（推荐，免申请应用）；也可以填「方式二」的应用凭据走 OAuth 授权。'],
     };
   }
 
@@ -328,6 +340,23 @@
     $('didaDevUrl').textContent = DEV_URL[cfg.region];
     $('didaRedirectEcho').textContent = cfg.redirectUri;
     setSelectValue($('didaRefreshSel'), cfg.autoRefreshMin);
+
+    // 方式一：API 口令直接登录
+    const tok = $('didaToken');
+    if (tok) {
+      tok.placeholder = d.hasToken ? '已连接（粘贴新的 API 口令可覆盖）' : '粘贴从滴答清单网页版复制的 API 口令';
+      const th = $('didaTokenHint');
+      if (d.hasToken && d.authMode === 'token') {
+        th.textContent = `当前已用 API 口令连接，口令加密保存在本机${state.secureStorage ? '（系统加密存储）' : ''}。要更换时粘贴新的口令，再点「用口令直接登录」。`;
+        th.className = 'field-hint text-ok';
+      } else if (d.hasToken) {
+        th.textContent = '当前是通过 OAuth 授权连接的；用 API 口令登录会切换成口令方式并覆盖现有授权。';
+        th.className = 'field-hint';
+      } else {
+        th.textContent = '还没有连接。口令只保存在这台电脑上，不会上传到别处。';
+        th.className = 'field-hint';
+      }
+    }
   }
 
   function collectDidaForm(overrides = {}) {
@@ -372,14 +401,65 @@
     if (res.toast) showToast(res.toast, 'info', 3600);
   }
 
+  /** 用滴答清单网页版生成的 API 口令直接登录（不用申请开发者应用） */
+  async function didaTokenLoginFlow() {
+    const input = $('didaToken');
+    const out = $('didaTokenResult');
+    const raw = input.value.trim();
+    if (!raw) {
+      showToast('请先粘贴滴答清单网页版里的 API 口令', 'error', 2600);
+      input.focus();
+      return;
+    }
+    if (ui.didaTokenBusy) return;
+    ui.didaTokenBusy = true;
+    const btn = $('btnDidaTokenLogin');
+    const prev = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = '正在验证口令…';
+    out.textContent = '';
+    out.className = 'field-hint';
+    const res = await call(api.dida.tokenLogin({ token: raw, region: state ? state.config.dida.region : 'cn' }), { silent: true });
+    ui.didaTokenBusy = false;
+    btn.disabled = false;
+    btn.textContent = prev;
+    if (res.ok) {
+      input.value = '';
+      ui.didaAuthUrl = '';
+      if (res.toast) showToast(res.toast, 'success', 4000);
+    } else {
+      out.textContent = res.error || '登录失败';
+      out.className = 'field-hint text-err';
+      showToast(res.error || '登录失败', 'error', 4200);
+    }
+  }
+
   function bindDida() {
     for (const b of qsa('#didaRegionSeg button')) {
       b.addEventListener('click', async () => {
         if (!state || b.dataset.value === state.config.dida.region) return;
-        const res = await saveDidaCreds({ region: b.dataset.value });
-        if (res) showToast(b.dataset.value === 'intl' ? '已切换到 TickTick 国际版' : '已切换到滴答清单国内版', 'success', 2200);
+        let res;
+        if (!$('didaClientId').value.trim()) {
+          // 还没填 OAuth 应用凭据时，直接切换账号版本（例如改用 API 口令登录国际版）
+          res = await call(api.configSet('dida.region', b.dataset.value));
+        } else {
+          res = await saveDidaCreds({ region: b.dataset.value });
+        }
+        if (res && res.ok !== false) showToast(b.dataset.value === 'intl' ? '已切换到 TickTick 国际版' : '已切换到滴答清单国内版', 'success', 2200);
       });
     }
+    $('btnDidaTokenLogin').addEventListener('click', didaTokenLoginFlow);
+    $('didaToken').addEventListener('keydown', (e) => {
+      if (e.isComposing || e.keyCode === 229) return;
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        didaTokenLoginFlow();
+      }
+    });
+    $('btnDidaOpenWeb').addEventListener('click', async () => {
+      const res = await call(api.dida.openWeb());
+      if (!res.ok) showToast(res.error || '无法打开浏览器', 'error', 2400);
+    });
     $('btnDidaSave').addEventListener('click', async () => {
       const ok = await saveDidaCreds();
       if (ok) showToast('凭据已保存', 'success', 2000);
@@ -1197,7 +1277,144 @@
       kh.textContent = '还没有保存 API Key。';
       kh.className = 'field-hint';
     }
-    $('aiApiKey').placeholder = a.hasKey ? '已保存（留空保持不变）' : 'sk-……（Ollama 等本地服务可留空）';
+    $('aiApiKey').placeholder = a.hasKey ? '已保存（留空保持不变）' : 'sk-……（Magpie、Ollama 等本地服务可留空）';
+    if (!ui.magpieChecked) detectMagpie();
+    else renderMagpieBanner();
+  }
+
+  const MAGPIE_PROVIDER = 'magpie';
+
+  /** 探测本机是否在运行 Magpie 网关（127.0.0.1:3425） */
+  async function detectMagpie() {
+    if (ui.magpieChecking) return;
+    ui.magpieChecked = true;
+    ui.magpieChecking = true;
+    let res = null;
+    try {
+      res = await api.ai.detectMagpie();
+    } catch {
+      res = null;
+    }
+    ui.magpieChecking = false;
+    ui.magpie = res && res.ok && res.found ? res : null;
+    renderMagpieBanner();
+  }
+
+  function renderMagpieBanner() {
+    const banner = $('magpieBanner');
+    if (!banner || !state || !state.ai) return;
+    const provider = ($('aiProvider') && $('aiProvider').value) || state.ai.provider;
+    const m = ui.magpie;
+    if (m) {
+      banner.hidden = false;
+      $('magpieBannerTitle').textContent = `检测到本机正在运行 Magpie${m.version ? ' v' + m.version : ''}`;
+      $('magpieBannerText').textContent =
+        `网关地址 ${m.baseUrl}：你在 Magpie 里配置好的模型（对话、语音转写等）都可以直接用，不用再填 API Key。` +
+        (provider === MAGPIE_PROVIDER ? ' 当前已选择 Magpie，点下方「从端点拉取模型」可重新获取模型列表。' : '');
+      $('btnMagpieUse').hidden = provider === MAGPIE_PROVIDER;
+    } else if (provider === MAGPIE_PROVIDER) {
+      banner.hidden = false;
+      $('magpieBannerTitle').textContent = '没有检测到本机 Magpie';
+      $('magpieBannerText').textContent =
+        '请确认 Magpie 正在运行（默认网关 127.0.0.1:3425）后点「重新检测」。如果你在 Magpie 里改了端口，把上面的接口地址改成实际端口即可。';
+      $('btnMagpieUse').hidden = true;
+    } else {
+      banner.hidden = true;
+    }
+  }
+
+  /** 一键填入本机 Magpie 并拉取模型（自动选一个对话模型和一个转写模型） */
+  async function useMagpie() {
+    const m = ui.magpie;
+    if (!m) return;
+    setSelectValue($('aiProvider'), MAGPIE_PROVIDER);
+    setValue($('aiBaseUrl'), m.baseUrl, true);
+    delete $('aiBaseUrl').dataset.dirty;
+    $('aiResult').textContent = '';
+    $('aiFetchResult').textContent = '';
+    renderMagpieBanner();
+    await fetchAiModels({ autoPick: true, quiet: false });
+    if (!ui.aiModels.total) {
+      // 没拉到模型时也先把地址填好，让用户能看到并手动点「保存」
+      saveAi({ silent: true }).then(() => {}, () => {});
+    }
+  }
+
+  function fillPick(sel, ids) {
+    if (!sel) return;
+    sel.textContent = '';
+    if (!ids.length) {
+      sel.hidden = true;
+      return;
+    }
+    const first = document.createElement('option');
+    first.value = '';
+    first.textContent = `从列表选择（共 ${ids.length} 个）…`;
+    sel.append(first);
+    for (const id of ids) {
+      const o = document.createElement('option');
+      o.value = id;
+      o.textContent = id;
+      sel.append(o);
+    }
+    sel.value = '';
+    sel.hidden = false;
+  }
+
+  /** 从当前填写的端点拉取模型列表：GET {baseUrl}/models（Magpie 会连语音转写模型一起返回） */
+  async function fetchAiModels({ autoPick = false, quiet = false } = {}) {
+    if (ui.aiFetching) return;
+    const f = collectAiForm();
+    if (!f.baseUrl) {
+      if (!quiet) showToast('请先填写接口地址（Base URL）', 'error', 2600);
+      return;
+    }
+    const out = $('aiFetchResult');
+    ui.aiFetching = true;
+    out.textContent = '正在从端点拉取模型列表…';
+    out.className = 'field-hint text-muted';
+    let res;
+    try {
+      res = await api.ai.listModels({ baseUrl: f.baseUrl, apiKey: f.apiKey, provider: f.provider });
+    } catch (e) {
+      res = { ok: false, error: e && e.message ? e.message : String(e) };
+    }
+    ui.aiFetching = false;
+    if (!res || !res.ok) {
+      out.textContent = (res && res.error) || '拉取模型列表失败';
+      out.className = 'field-hint text-err';
+      if (!quiet) showToast(out.textContent, 'error', 4200);
+      return;
+    }
+    const chatIds = Array.isArray(res.chat) ? res.chat : [];
+    const sttIds = Array.isArray(res.transcription) ? res.transcription : [];
+    ui.aiModels = { chat: chatIds, transcription: sttIds, total: Number(res.total) || 0 };
+
+    const dlChat = $('aiModelList');
+    dlChat.textContent = '';
+    for (const id of chatIds) {
+      const o = document.createElement('option');
+      o.value = id;
+      dlChat.append(o);
+    }
+    const dlStt = $('aiTranscribeList');
+    dlStt.textContent = '';
+    for (const id of sttIds) {
+      const o = document.createElement('option');
+      o.value = id;
+      dlStt.append(o);
+    }
+    fillPick($('aiModelPick'), chatIds);
+    fillPick($('aiTranscribePick'), sttIds);
+
+    if (chatIds.length && (autoPick || !$('aiModel').value.trim())) setValue($('aiModel'), chatIds[0], true);
+    if (sttIds.length && (autoPick || !$('aiTranscribeModel').value.trim())) setValue($('aiTranscribeModel'), sttIds[0], true);
+
+    out.textContent =
+      `已拉取 ${ui.aiModels.total} 个模型：对话 ${chatIds.length} 个` +
+      (sttIds.length ? `，语音转写 ${sttIds.length} 个（${sttIds.join('、')}）` : '（未发现语音转写模型）');
+    out.className = 'field-hint text-ok';
+    if (!quiet) showToast('模型列表已更新', 'success', 1800);
   }
 
   function collectAiForm() {
@@ -1244,7 +1461,8 @@
   function bindAi() {
     $('aiProvider').addEventListener('change', () => {
       const presets = (state && state.ai && state.ai.presets) || {};
-      const p = presets[$('aiProvider').value];
+      const key = $('aiProvider').value;
+      const p = presets[key];
       if (p && p.baseUrl) {
         setValue($('aiBaseUrl'), p.baseUrl, true);
         setValue($('aiModel'), p.model, true);
@@ -1253,6 +1471,48 @@
         delete $('aiModel').dataset.dirty;
         delete $('aiTranscribeModel').dataset.dirty;
         $('aiResult').textContent = '';
+        $('aiFetchResult').textContent = '';
+        $('aiFetchResult').className = 'field-hint';
+      }
+      renderMagpieBanner();
+      if (key === MAGPIE_PROVIDER) {
+        // 选中 Magpie：用探测到的实际地址，顺手把模型列表拉回来并自动挑好模型
+        if (ui.magpie) setValue($('aiBaseUrl'), ui.magpie.baseUrl, true);
+        if (ui.magpie) {
+          fetchAiModels({ autoPick: true, quiet: true }).then(() => {
+            if ($('aiFetchResult').classList.contains('text-err')) showToast($('aiFetchResult').textContent, 'error', 3600);
+          });
+        } else {
+          detectMagpie().then(() => {
+            if (ui.magpie) {
+              setValue($('aiBaseUrl'), ui.magpie.baseUrl, true);
+              fetchAiModels({ autoPick: true, quiet: true });
+            }
+          });
+        }
+      }
+    });
+    $('btnAiFetchModels').addEventListener('click', () => fetchAiModels({ autoPick: false, quiet: false }));
+    $('btnMagpieUse').addEventListener('click', () => useMagpie());
+    $('btnMagpieRecheck').addEventListener('click', () => {
+      ui.magpieChecked = false;
+      detectMagpie().then(() => {
+        if (ui.magpie) showToast(`发现本机 Magpie${ui.magpie.version ? ' v' + ui.magpie.version : ''}`, 'success', 2400);
+        else showToast('没有检测到本机 Magpie（默认端口 3425）', 'info', 2600);
+      });
+    });
+    $('aiModelPick').addEventListener('change', (e) => {
+      const v = e.target.value;
+      if (v) {
+        setValue($('aiModel'), v, true);
+        delete $('aiModel').dataset.dirty;
+      }
+    });
+    $('aiTranscribePick').addEventListener('change', (e) => {
+      const v = e.target.value;
+      if (v) {
+        setValue($('aiTranscribeModel'), v, true);
+        delete $('aiTranscribeModel').dataset.dirty;
       }
     });
     $('btnAiSave').addEventListener('click', () => saveAi());

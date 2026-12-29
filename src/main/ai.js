@@ -7,8 +7,15 @@
 
 const { parseDateStr, todayStr } = require('./util/dates');
 
+/** 本机 Magpie 网关（https://usemagpie.ai）默认地址、端口与调用标识 */
+const MAGPIE_DEFAULT_PORT = 3425;
+const MAGPIE_DEFAULT_BASE = `http://127.0.0.1:${MAGPIE_DEFAULT_PORT}/v1`;
+/** 本机 Magpie 接受任意 key，用它把浮签的调用记在 floatdo 名下（方便在 Magpie 用量里区分） */
+const MAGPIE_DEFAULT_KEY = 'magpie-floatdo';
+
 /** 常见 OpenAI 兼容服务预设（设置页用来一键填充 Base URL 与默认模型） */
 const AI_PRESETS = {
+  magpie: { label: 'Magpie（本机网关 · 推荐）', baseUrl: MAGPIE_DEFAULT_BASE, model: '', transcribeModel: '' },
   openai: { label: 'OpenAI', baseUrl: 'https://api.openai.com/v1', model: 'gpt-4o-mini', transcribeModel: 'whisper-1' },
   deepseek: { label: 'DeepSeek', baseUrl: 'https://api.deepseek.com/v1', model: 'deepseek-chat', transcribeModel: '' },
   dashscope: { label: '通义千问（阿里云百炼）', baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1', model: 'qwen-plus', transcribeModel: '' },
@@ -40,6 +47,29 @@ function chatCompletionsUrl(baseUrl) {
   return /\/chat\/completions$/i.test(b) ? b : `${b}/chat/completions`;
 }
 
+function parseBaseUrl(raw) {
+  try {
+    return new URL(normalizeBaseUrl(raw));
+  } catch {
+    return null;
+  }
+}
+
+/** 是否指向本机（127.0.0.1 / localhost / ::1）——本机服务通常不需要 API Key */
+function isLocalEndpoint(raw) {
+  const u = parseBaseUrl(raw);
+  if (!u) return false;
+  return ['127.0.0.1', 'localhost', '[::1]', '::1'].includes(u.hostname);
+}
+
+/** 是否指向本机 Magpie 网关（本机地址 + 默认端口 3425） */
+function isMagpieEndpoint(raw) {
+  const u = parseBaseUrl(raw);
+  if (!u) return false;
+  if (!['127.0.0.1', 'localhost', '[::1]', '::1'].includes(u.hostname)) return false;
+  return String(u.port || '80') === String(MAGPIE_DEFAULT_PORT);
+}
+
 function explainStatus(status, data, text) {
   const detail =
     (data && data.error && (data.error.message || (typeof data.error === 'string' ? data.error : ''))) ||
@@ -51,6 +81,160 @@ function explainStatus(status, data, text) {
   if (status === 400) return `请求被拒绝（400）${detail ? '：' + detail : '，请检查模型名称是否正确'}`;
   if (status >= 500) return `AI 服务暂时不可用（${status}），请稍后重试`;
   return `AI 请求失败（${status}）${detail ? '：' + detail : ''}`;
+}
+
+/** 非 Magpie 的普通端点不会给模型标 kind，用常见命名猜哪些是语音转写模型 */
+const TRANSCRIBE_MODEL_RE = /whisper|transcrib|sensevoice|paraformer|speech[-_ ]?to[-_ ]?text|(^|[/_-])asr([/_-]|$)|(^|[/_-])stt([/_-]|$)/i;
+
+function explainModelsFailure(status, data, text) {
+  const detail =
+    (data && data.error && (data.error.message || (typeof data.error === 'string' ? data.error : ''))) ||
+    (data && data.message) ||
+    String(text || '').slice(0, 160);
+  if (status === 401 || status === 403) return '拉取模型列表被拒绝（401/403）：请检查 API Key 是否正确、是否已保存';
+  if (status === 404) return '这个接口地址没有 /models 接口（404）：可以直接手动填写模型名称';
+  if (status >= 500) return `模型服务暂时不可用（${status}），请稍后重试`;
+  return `拉取模型列表失败（${status}）${detail ? '：' + detail : ''}`;
+}
+
+/**
+ * 从 OpenAI 兼容端点拉取模型列表：GET {baseUrl}/models。
+ * 先尝试 `?kind=all`：Magpie 网关会返回全部种类（对话 / 语音 / 图像…）并带 kind 字段，
+ * 这样能区分出对话模型与语音转写模型（kind === 'transcription'）；其它服务通常忽略该参数。
+ * @returns {Promise<{models:Array<{id:string,kind:string,owner:string,name:string}>,chat:string[],transcription:string[],total:number}>}
+ */
+async function listModels({ baseUrl, apiKey, timeoutMs = 15000, fetchImpl } = {}) {
+  const doFetch = fetchImpl || globalThis.fetch;
+  const b = normalizeBaseUrl(baseUrl);
+  const base = b.replace(/\/models$/i, '');
+  const headers = { accept: 'application/json' };
+  if (apiKey) headers.authorization = `Bearer ${apiKey}`;
+  const timeout = Math.max(3000, Number(timeoutMs) || 15000);
+
+  async function get(url) {
+    let res;
+    try {
+      const signal = typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(timeout) : undefined;
+      res = await doFetch(url, { method: 'GET', headers, signal });
+    } catch (err) {
+      const name = err && err.name;
+      if (name === 'TimeoutError' || name === 'AbortError') {
+        throw new AiError(`拉取模型列表超时（${Math.round(timeout / 1000)} 秒）：请确认本地服务已启动，或接口地址可以访问`, 'ai_models_timeout');
+      }
+      throw new AiError(`无法连接接口地址：请确认服务已启动且 Base URL 正确（${base}）`, 'ai_models_network');
+    }
+    let text = '';
+    try {
+      text = await res.text();
+    } catch {
+      text = '';
+    }
+    let data = null;
+    try {
+      data = text ? JSON.parse(text) : null;
+    } catch {
+      data = null;
+    }
+    return { res, data, text };
+  }
+
+  let r = await get(`${base}/models?kind=all`);
+  if (!r.res.ok) {
+    // 个别服务会对未知查询参数报错，退回不带参数的 /models 再试一次
+    const fallback = await get(`${base}/models`);
+    if (fallback.res.ok) r = fallback;
+    else throw new AiError(explainModelsFailure(r.res.status, r.data, r.text), `ai_models_http_${r.res.status}`);
+  }
+  const rawList = Array.isArray(r.data)
+    ? r.data
+    : r.data && (Array.isArray(r.data.data) ? r.data.data : Array.isArray(r.data.models) ? r.data.models : null);
+  if (!rawList) throw new AiError('模型列表接口返回了无法识别的内容（需要是 OpenAI 兼容的 GET /models）', 'ai_models_format');
+
+  const seen = new Set();
+  const models = [];
+  let hasKind = false;
+  for (const item of rawList) {
+    const obj = typeof item === 'string' ? { id: item } : item && typeof item === 'object' ? item : null;
+    if (!obj) continue;
+    const id = String(obj.id || obj.name || obj.model || '').trim();
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    const rawKind = typeof obj.kind === 'string' && obj.kind ? obj.kind : '';
+    if (rawKind) hasKind = true;
+    models.push({
+      id,
+      kind: rawKind || 'chat',
+      owner: String(obj.owned_by || obj.owner || obj.provider || ''),
+      name: String(obj.display_name || obj.displayName || obj.magpie_label || ''),
+    });
+  }
+  const chat = [];
+  const transcription = [];
+  for (const m of models) {
+    if (m.kind === 'transcription' || (!hasKind && TRANSCRIBE_MODEL_RE.test(m.id))) transcription.push(m.id);
+    if (m.kind === 'chat') chat.push(m.id);
+  }
+  return { models, chat, transcription, total: models.length };
+}
+
+async function magpiePortFromSettings() {
+  const fs = require('node:fs/promises');
+  const os = require('node:os');
+  const path = require('node:path');
+  const dirs = [];
+  if (process.env.XDG_CONFIG_HOME) dirs.push(path.join(process.env.XDG_CONFIG_HOME, 'magpie'));
+  try {
+    dirs.push(path.join(os.homedir(), '.config', 'magpie'));
+  } catch {
+    /* ignore */
+  }
+  for (const dir of dirs) {
+    try {
+      const raw = JSON.parse(await fs.readFile(path.join(dir, 'settings.json'), 'utf8'));
+      const p = Number(raw && raw.port);
+      if (Number.isInteger(p) && p > 0 && p < 65536) return p;
+    } catch {
+      /* try next */
+    }
+  }
+  return 0;
+}
+
+/**
+ * 探测本机是否正在运行 Magpie 网关：GET http://127.0.0.1:<port>/api/hello → {"name":"magpie","version":…}
+ * 端口优先读 Magpie 的 settings.json（~/.config/magpie/settings.json 的 port），否则用默认 3425。
+ * 不抛错：没装 / 没启动都返回 { found: false }。
+ * @returns {Promise<{found:boolean, version:string, port:number, baseUrl:string}>}
+ */
+async function detectMagpie({ fetchImpl, timeoutMs = 1500, ports } = {}) {
+  const doFetch = fetchImpl || globalThis.fetch;
+  const candidates = [];
+  const cfgPort = await magpiePortFromSettings();
+  const wanted = Array.isArray(ports) && ports.length ? ports : [cfgPort || MAGPIE_DEFAULT_PORT];
+  for (const p of [...wanted, cfgPort, MAGPIE_DEFAULT_PORT]) {
+    const port = Number(p);
+    if (Number.isInteger(port) && port > 0 && port < 65536 && !candidates.includes(port)) candidates.push(port);
+  }
+  const timeout = Math.max(500, Number(timeoutMs) || 1500);
+  for (const port of candidates) {
+    try {
+      const signal = typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(timeout) : undefined;
+      const res = await doFetch(`http://127.0.0.1:${port}/api/hello`, { method: 'GET', headers: { accept: 'application/json' }, signal });
+      if (!res.ok) continue;
+      let data = null;
+      try {
+        data = await res.json();
+      } catch {
+        data = null;
+      }
+      if (data && data.name === 'magpie') {
+        return { found: true, version: String(data.version || ''), port, baseUrl: `http://127.0.0.1:${port}/v1` };
+      }
+    } catch {
+      /* 该端口没有 Magpie，继续试下一个 */
+    }
+  }
+  return { found: false, version: '', port: 0, baseUrl: MAGPIE_DEFAULT_BASE };
 }
 
 /**
@@ -272,7 +456,9 @@ async function transcribe({ baseUrl, apiKey, model, filePath, language = 'zh', t
   const b = normalizeBaseUrl(baseUrl);
   const url = /\/audio\/transcriptions$/i.test(b) ? b : `${b}/audio/transcriptions`;
   const m = String(model == null ? '' : model).trim();
-  if (!m) throw new AiError('还没有填写语音转写模型：请到「设置 → AI 助手」填写转写模型（如 whisper-1 / whisper-large-v3-turbo / gpt-4o-mini-transcribe）');
+  if (!m) {
+    throw new AiError('还没有填写语音转写模型：请到「设置 → AI 助手」点「拉取模型」选择转写模型（如 Magpie 的 minimax-code/MiniMax-Transcribe、OpenAI 的 whisper-1、Groq 的 whisper-large-v3-turbo）');
+  }
   if (!filePath) throw new AiError('请先选择一段录音文件');
   let buf;
   try {
@@ -382,10 +568,17 @@ function parseMeeting(text) {
 
 module.exports = {
   AI_PRESETS,
+  MAGPIE_DEFAULT_BASE,
+  MAGPIE_DEFAULT_KEY,
+  MAGPIE_DEFAULT_PORT,
   AiError,
   normalizeBaseUrl,
   chatCompletionsUrl,
+  isLocalEndpoint,
+  isMagpieEndpoint,
   explainStatus,
+  listModels,
+  detectMagpie,
   chat,
   mimeForFile,
   transcribe,
