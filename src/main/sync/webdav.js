@@ -102,6 +102,10 @@ class WebDAVProvider {
         if (/<html/i.test(res.text)) throw new AppError('服务器返回了网页而不是同步文件，请检查地址与远程路径是否正确');
         throw new AppError('云端同步文件不是有效的 JSON，可能已损坏');
       }
+      if (this.rawSnapshot) {
+        if (!json || typeof json !== 'object') throw new AppError('云端同步文件格式不正确');
+        return json;
+      }
       const snap = normalizeSnapshot(json);
       if (!snap) throw new AppError('云端同步文件格式不正确');
       return snap;

@@ -34,6 +34,11 @@
           <span>多端同步</span>
           <span class="nav-dot" id="navDotSync" hidden></span>
         </button>
+        <button class="nav-item" data-tab="team">
+          <span class="nav-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg></span>
+          <span>团队协作</span>
+          <span class="nav-dot" id="navDotTeam" hidden></span>
+        </button>
         <button class="nav-item" data-tab="ai">
           <span class="nav-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3Z"/><path d="M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9L19 15Z"/></svg></span>
           <span>AI 助手</span>
@@ -532,6 +537,86 @@
               <button class="btn btn-primary" id="btnSyncNow">立即同步</button>
               <span class="field-hint">多台电脑各自修改时按任务「最后修改时间」逐条合并，不会整份覆盖。只同步浮签本地待办；不同步滴答清单镜像。</span>
             </div>
+          </div>
+        </section>
+
+        <!-- ============================ 团队协作 ============================ -->
+        <section class="page" data-page="team" hidden>
+          <div class="banner info">
+            <div><strong class="banner-title">不用服务器，用一个共享的「团队文件」把同事连在一起</strong>大家把同一个 <span class="mono">floatdo-team.json</span> 放在都够得着的共享位置（群晖共享文件夹 / 共享 WebDAV 路径 / 共享 S3 前缀）。你派发给某位同事的任务会出现在对方浮窗的待办里，对方勾选完成后你会看到回执；同事派给你的任务也会出现在你的浮窗里，并带「来自某某」标记。</div>
+          </div>
+
+          <div class="card">
+            <h2 class="card-title">我的名片与团队文件</h2>
+            <div class="row">
+              <div class="row-main">
+                <div class="row-label">开启团队协作</div>
+                <div class="row-hint">复用「多端同步」里选定的方式（文件夹 / WebDAV / S3 兼容）和账号；Google Drive 直连暂不支持团队文件</div>
+              </div>
+              <div class="row-ctl"><label class="switch"><input type="checkbox" id="tgTeam" /><span class="track"></span></label></div>
+            </div>
+            <div class="field">
+              <div class="field-label">我的名字</div>
+              <input class="input" id="teamName" maxlength="40" placeholder="例如：张三（同事派发时选的就是这个名字）" autocomplete="off" spellcheck="false" />
+              <div class="field-hint">填同事认得的名字；派发给别人时，负责人也填对方的名字。</div>
+            </div>
+            <div class="field">
+              <div class="field-label">团队文件位置（含义随同步方式而定）</div>
+              <input class="input mono" id="teamPath" maxlength="300" placeholder="/floatdo/floatdo-team.json" autocomplete="off" spellcheck="false" />
+              <div class="field-hint" id="teamPathHint"></div>
+            </div>
+            <div class="field">
+              <div class="field-label">团队同步间隔</div>
+              <select class="input select-short" id="teamIntervalSel" aria-label="团队同步间隔">
+                <option value="2">2 分钟</option>
+                <option value="5">5 分钟</option>
+                <option value="10">10 分钟</option>
+                <option value="30">30 分钟</option>
+              </select>
+            </div>
+            <div class="btn-row">
+              <button class="btn btn-primary" id="btnTeamSave">保存</button>
+              <button class="btn btn-ghost" id="btnTeamTest">测试团队存储</button>
+              <button class="btn btn-ghost" id="btnTeamSync">立即同步</button>
+            </div>
+            <div class="field-hint" id="teamResult" style="margin-top:10px"></div>
+          </div>
+
+          <div class="card">
+            <h2 class="card-title">发布派发</h2>
+            <p class="card-desc">把一件事直接派给某位同事：会出现在对方浮窗的待办列表里（带「来自你」标记），对方完成后回执会同步回来。浮窗「AI → 录音纪要」整理出的行动项也可以一键「派发到团队」。</p>
+            <div class="field">
+              <div class="field-label">任务内容</div>
+              <input class="input" id="dpTitle" maxlength="200" placeholder="例如：周四前把报价单发给客户" autocomplete="off" />
+            </div>
+            <div class="dp-grid">
+              <div class="field">
+                <div class="field-label">负责人</div>
+                <input class="input" id="dpAssignee" list="teamMembers" maxlength="40" placeholder="同事的名字" autocomplete="off" />
+                <datalist id="teamMembers"></datalist>
+              </div>
+              <div class="field">
+                <div class="field-label">截止日期（可选）</div>
+                <input class="input" id="dpDue" type="date" />
+              </div>
+              <div class="field">
+                <div class="field-label">优先级</div>
+                <select class="input" id="dpPriority">
+                  <option value="0">普通</option>
+                  <option value="1">低</option>
+                  <option value="2">中</option>
+                  <option value="3">高</option>
+                </select>
+              </div>
+            </div>
+            <div class="btn-row">
+              <button class="btn btn-primary" id="btnDispatchAdd">发布派发</button>
+            </div>
+          </div>
+
+          <div class="card">
+            <h2 class="card-title">团队任务</h2>
+            <div class="team-list" id="teamList"></div>
           </div>
         </section>
 

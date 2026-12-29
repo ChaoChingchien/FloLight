@@ -35,6 +35,9 @@ const {
   AI_PRESETS, AiError, chat: aiChatOnce, transcribe: aiTranscribe, buildChatMessages, buildBriefMessages, buildBreakdownMessages,
   buildPolishMessages, buildMeetingMessages, parseBreakdown, parseMeeting, titleFromReply,
 } = require('./ai');
+const {
+  normalizeDispatch, mergeDispatches, buildTeamSnapshot, normalizeTeamSnapshot, collectMembers,
+} = require('./team');
 
 const ROOT = path.join(__dirname, '..', '..');
 const ASSETS = path.join(ROOT, 'assets');
@@ -67,6 +70,8 @@ let syncDebounceTimer = null;
 let syncTickTimer = null;
 let didaTickTimer = null;
 let reminderTimer = null;
+let teamTickTimer = null;
+let teamDebounceTimer = null;
 let trayUpdateTimer = null;
 let didaAuthSeq = 0;
 let gdriveAuthSeq = 0;
@@ -79,6 +84,9 @@ const runtime = {
     lastAttemptAt: 0,
   },
   sync: {
+    status: 'idle', lastError: null, lastSyncAt: 0, lastAttemptAt: 0, running: false,
+  },
+  team: {
     status: 'idle', lastError: null, lastSyncAt: 0, lastAttemptAt: 0, running: false,
   },
   didaAuth: null,
@@ -167,18 +175,61 @@ function buildState() {
     }));
   const todayDone = [...localDoneToday, ...didaDoneToday].sort((a, b) => b.completedAt - a.completedAt);
 
+  // 团队协作：同事们派给「我」的未完成任务进入待办列表；我今天完成的团队任务进入今日已完成
+  const myName = String(cfg.team.myName || '').trim();
+  const teamVisible = store.team.dispatches.filter((d) => !d.deleted);
+  const teamToMe = myName
+    ? teamVisible
+        .filter((d) => d.status === 'open' && d.assignee === myName)
+        .map((d) => ({
+          id: `team:${d.id}`, source: 'team', title: d.title, notes: d.notes || '', done: false, doneAt: null,
+          due: d.due || null, priority: d.priority || 0, assignee: '', from: d.from || '',
+          listName: null, listColor: null, createdAt: d.createdAt, updatedAt: d.updatedAt,
+        }))
+    : [];
+  const teamDoneToday = myName
+    ? teamVisible
+        .filter((d) => d.status === 'done' && d.assignee === myName && d.doneAt && d.doneAt >= dayStart)
+        .map((d) => ({
+          id: `team:${d.id}`, title: d.title, source: 'team', listName: '团队派发', listColor: '#5b7cfa',
+          priority: 0, completedAt: d.doneAt, canUndo: false,
+        }))
+    : [];
+  const teamDone = teamDoneToday.length ? [...todayDone, ...teamDoneToday].sort((a, b) => b.completedAt - a.completedAt) : todayDone;
+
   return {
     now,
     tasks: [
       ...localOpenTasks().map((t) => ({ ...t, source: 'local', listName: null, listColor: null })),
       ...fr.visible,
+      ...teamToMe,
     ],
-    todayDone,
+    todayDone: teamDone,
     notes: store.notes
       .filter((n) => !n.deleted)
       .sort((a, b) => (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0) || (b.updatedAt || 0) - (a.updatedAt || 0))
       .map((n) => ({ id: n.id, title: n.title, body: n.body, pinned: !!n.pinned, createdAt: n.createdAt, updatedAt: n.updatedAt })),
     hiddenCount: fr.hidden.length,
+    team: {
+      enabled: !!cfg.team.enabled,
+      myName,
+      path: cfg.team.path || '',
+      intervalMin: cfg.team.intervalMin,
+      provider: cfg.sync.provider,
+      supported: ['folder', 'webdav', 's3'].includes(cfg.sync.provider),
+      hasProvider: ['folder', 'webdav', 's3'].includes(cfg.sync.provider),
+      status: runtime.team.status,
+      lastError: runtime.team.lastError,
+      lastSyncAt: runtime.team.lastSyncAt,
+      running: runtime.team.running,
+      dispatches: teamVisible.slice().sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)),
+      members: collectMembers(teamVisible, myName),
+      stats: {
+        byMe: teamVisible.filter((d) => myName && d.from === myName).length,
+        toMe: teamVisible.filter((d) => myName && d.assignee === myName).length,
+        open: teamVisible.filter((d) => d.status === 'open').length,
+      },
+    },
     stats: {
       localOpen: localOpenTasks().length,
       localDone: store.tasks.filter((t) => !t.deleted && t.done).length,
@@ -945,6 +996,133 @@ function tickDida() {
 }
 
 // ---------------------------------------------------------------------------
+// 团队协作（共享团队文件 floatdo-team.json，复用当前同步方式的连接信息）
+// ---------------------------------------------------------------------------
+
+/** 根据当前「多端同步」的方式 + 团队配置，构造读写团队文件的 Provider */
+function makeTeamProvider() {
+  const prov = store.config.sync.provider;
+  const s = store.config.sync;
+  const teamPath = String(store.config.team.path || '').trim();
+  if (prov === 'folder') {
+    const dir = teamPath || s.folder.dir;
+    if (!dir) throw new AppError('请先在「多端同步」里填写同步文件夹，或在团队协作里填写「团队文件夹」');
+    const p = new FolderProvider({ dir }, 'floatdo-team.json');
+    p.rawSnapshot = true; // 团队文件是 { dispatches: [] }，不做个人快照的 tasks 校验
+    return p;
+  }
+  if (prov === 'webdav') {
+    if (!s.webdav.url) throw new AppError('请先在「多端同步」里配置 WebDAV 地址与账号，团队协作会复用它们');
+    const p = new WebDAVProvider({
+      url: s.webdav.url, username: s.webdav.username, password: store.getSecret('sync.webdav.password'),
+      allowSelfSigned: s.webdav.allowSelfSigned, remotePath: teamPath || '/floatdo/floatdo-team.json',
+    });
+    p.rawSnapshot = true;
+    return p;
+  }
+  if (prov === 's3') {
+    let prefix = teamPath || 'team/';
+    prefix = prefix.replace(/^\/+/, '');
+    if (prefix && !prefix.endsWith('/')) prefix += '/';
+    const p = new S3Provider({
+      endpoint: s.s3.endpoint, region: s.s3.region, bucket: s.s3.bucket, prefix,
+      accessKeyId: store.getSecret('sync.s3.accessKeyId'), secretKey: store.getSecret('sync.s3.secretKey'),
+      forcePathStyle: s.s3.forcePathStyle,
+    }, 'floatdo-team.json');
+    p.rawSnapshot = true;
+    return p;
+  }
+  if (prov === 'gdrive') throw new AppError('团队协作暂不支持 Google Drive 直连，请把「多端同步」改为 文件夹 / WebDAV / S3 兼容');
+  throw new AppError('团队协作需要先在「多端同步」里选好同步方式（文件夹 / WebDAV / S3 兼容）');
+}
+
+async function teamSyncNow({ manual = false } = {}) {
+  const t = store.config.team;
+  const myName = String(t.myName || '').trim();
+  if (!t.enabled) {
+    if (manual) throw new AppError('还没有开启团队协作，请先在「设置 → 团队协作」里打开');
+    return { ok: false, skipped: true };
+  }
+  if (!myName) {
+    if (manual) throw new AppError('请先填写「我的名字」，同事才能把任务派给你');
+    return { ok: false, skipped: true };
+  }
+  if (runtime.team.running) return { ok: true, skipped: true, toast: '团队同步进行中，请稍候' };
+  runtime.team.running = true;
+  runtime.team.lastAttemptAt = Date.now();
+  runtime.team.status = 'syncing';
+  runtime.team.lastError = null;
+  broadcast();
+  try {
+    const p = makeTeamProvider();
+    const remote = await p.pull();
+    let snapRemote = null;
+    if (remote) {
+      snapRemote = normalizeTeamSnapshot(remote);
+      if (!snapRemote) throw new AppError('团队文件格式不正确（不是浮签团队文件），已停止同步以免覆盖');
+    }
+    const local = store.team.dispatches.map(normalizeDispatch).filter(Boolean);
+    const merge = snapRemote
+      ? mergeDispatches(local, snapRemote.dispatches)
+      : { dispatches: local, tookRemote: false, localNeedsPush: local.length > 0 };
+    let pushed = false;
+    if (snapRemote) {
+      if (merge.tookRemote) store.replaceDispatches(merge.dispatches);
+      if (merge.localNeedsPush) {
+        const snap = buildTeamSnapshot(merge.dispatches, Date.now());
+        await p.push(snap);
+        store.replaceDispatches(snap.dispatches);
+        pushed = true;
+      }
+    } else if (local.length > 0) {
+      const snap = buildTeamSnapshot(local, Date.now());
+      await p.push(snap);
+      store.replaceDispatches(snap.dispatches);
+      pushed = true;
+    }
+    if (merge.tookRemote || pushed) store.scheduleDataSave();
+    runtime.team.status = 'ok';
+    runtime.team.lastSyncAt = Date.now();
+    runtime.team.lastError = null;
+    const parts = [];
+    if (pushed) parts.push('已上传团队改动');
+    if (merge.tookRemote) parts.push('已合并团队新动态');
+    if (!parts.length) parts.push('已是最新');
+    return { ok: true, pushed, tookRemote: merge.tookRemote, toast: '团队同步完成：' + parts.join('，') };
+  } catch (err) {
+    const msg = toMessage(err);
+    runtime.team.status = 'error';
+    runtime.team.lastError = msg;
+    if (manual) throw new AppError(msg);
+    return { ok: false, error: msg, silent: true };
+  } finally {
+    runtime.team.running = false;
+    broadcast();
+  }
+}
+
+function scheduleTeamSync() {
+  if (!store || !store.config.team.enabled || !String(store.config.team.myName || '').trim()) return;
+  if (teamDebounceTimer) clearTimeout(teamDebounceTimer);
+  teamDebounceTimer = setTimeout(() => {
+    teamDebounceTimer = null;
+    if (!net.isOnline() || runtime.team.running) return;
+    teamSyncNow({ manual: false }).catch(() => {});
+  }, 2500);
+}
+
+function tickTeam() {
+  if (!store || !store.config.team.enabled || runtime.team.running) return;
+  if (!String(store.config.team.myName || '').trim()) return;
+  if (!['folder', 'webdav', 's3'].includes(store.config.sync.provider)) return;
+  if (!net.isOnline()) return;
+  const interval = clamp(Number(store.config.team.intervalMin) || 5, 1, 240) * 60000;
+  if (Date.now() - (runtime.team.lastAttemptAt || 0) >= interval) {
+    teamSyncNow({ manual: false }).catch(() => {});
+  }
+}
+
+// ---------------------------------------------------------------------------
 // 到期提醒（桌面系统通知）
 // ---------------------------------------------------------------------------
 
@@ -1167,6 +1345,7 @@ function registerIpc() {
 
   handle('task:update', (id, patch = {}) => {
     if (typeof id !== 'string' || id.startsWith('dida:')) throw new AppError('滴答清单的任务请在滴答清单里修改');
+    if (id.startsWith('team:')) throw new AppError('团队派发的任务不能在这里改，请让发布人修改');
     store.updateTask(id, patch || {});
     broadcast();
     scheduleAutoSync();
@@ -1176,6 +1355,7 @@ function registerIpc() {
   handle('task:delete', (id) => {
     if (typeof id !== 'string') throw new AppError('任务不存在');
     if (id.startsWith('dida:')) throw new AppError('滴答清单的任务请在滴答清单里删除，浮签不会改动它');
+    if (id.startsWith('team:')) throw new AppError('团队派发的任务请让发布人在「设置 → 团队协作」里撤回');
     store.deleteTask(id);
     broadcast();
     scheduleAutoSync();
@@ -1184,6 +1364,14 @@ function registerIpc() {
 
   handle('task:toggle', async (id, done) => {
     if (typeof id !== 'string') throw new AppError('任务不存在');
+    if (id.startsWith('team:')) {
+      const did = id.slice(5);
+      store.setDispatchStatus(did, done ? 'done' : 'open');
+      const d = store.team.dispatches.find((x) => x.id === did);
+      broadcast();
+      scheduleTeamSync();
+      return { ok: true, toast: done ? `已完成${d && d.from ? `，回执会同步给 ${d.from}` : '，回执稍后同步给同事'}` : undefined };
+    }
     if (id.startsWith('dida:')) {
       if (!done) return { ok: true };
       const t = store.dida.tasks.find((x) => x.id === id);
@@ -1215,6 +1403,69 @@ function registerIpc() {
     broadcast();
     scheduleAutoSync();
     return { ok: true };
+  });
+
+  // ---- team collaboration ----
+  handle('team:save', async (values = {}) => {
+    const v = values && typeof values === 'object' ? values : {};
+    store.setConfigPath('team.enabled', !!v.enabled);
+    store.setConfigPath('team.myName', String(v.myName == null ? '' : v.myName).replace(/\s+/g, ' ').trim().slice(0, 40));
+    store.setConfigPath('team.path', String(v.path == null ? '' : v.path).trim().slice(0, 300));
+    store.setConfigPath('team.intervalMin', clamp(Number(v.intervalMin) || 5, 1, 240));
+    runtime.team.status = 'idle';
+    runtime.team.lastError = null;
+    runtime.team.lastAttemptAt = Date.now();
+    await store.saveConfig();
+    broadcast();
+    if (store.config.team.enabled && String(store.config.team.myName || '').trim()) scheduleTeamSync();
+    return { ok: true };
+  });
+
+  handle('team:test', async () => {
+    if (!String(store.config.team.myName || '').trim()) throw new AppError('请先填写「我的名字」');
+    const p = makeTeamProvider();
+    const msg = await p.test();
+    return { ok: true, message: typeof msg === 'string' ? msg : '团队存储可读写' };
+  });
+
+  handle('team:sync', async () => teamSyncNow({ manual: true }));
+
+  handle('dispatch:add', (payload = {}) => {
+    if (!store.config.team.enabled) throw new AppError('请先在「设置 → 团队协作」开启团队协作');
+    const myName = String(store.config.team.myName || '').trim();
+    if (!myName) throw new AppError('请先在「设置 → 团队协作」填写「我的名字」');
+    const title = String(payload.title == null ? '' : payload.title).trim();
+    if (!title) throw new AppError('请填写要派发的任务内容');
+    const assignee = String(payload.assignee == null ? '' : payload.assignee).trim();
+    if (!assignee) throw new AppError('请填写负责人（同事的名字）');
+    const d = store.addDispatch({ title, notes: payload.notes || '', assignee, from: myName, due: payload.due || null, priority: payload.priority || 0 });
+    broadcast();
+    scheduleTeamSync();
+    return { ok: true, id: d.id, toast: `已派发给 ${assignee}，稍后自动同步给团队` };
+  });
+
+  handle('dispatch:update', (id, patch = {}) => {
+    if (typeof id !== 'string') throw new AppError('派发不存在');
+    store.updateDispatch(id, patch || {});
+    broadcast();
+    scheduleTeamSync();
+    return { ok: true };
+  });
+
+  handle('dispatch:complete', (id, done) => {
+    if (typeof id !== 'string') throw new AppError('派发不存在');
+    store.setDispatchStatus(id, done ? 'done' : 'open');
+    broadcast();
+    scheduleTeamSync();
+    return { ok: true };
+  });
+
+  handle('dispatch:delete', (id) => {
+    if (typeof id !== 'string') throw new AppError('派发不存在');
+    store.deleteDispatch(id);
+    broadcast();
+    scheduleTeamSync();
+    return { ok: true, toast: '已撤回该派发' };
   });
 
   // ---- notes ----
@@ -1605,7 +1856,7 @@ function registerIpc() {
     if (res.canceled || !res.filePath) return { ok: true, canceled: true };
     const payload = {
       app: 'floatdo', kind: 'backup', version: 1, exportedAt: new Date().toISOString(),
-      tasks: store.tasks, notes: store.notes, dida: store.dida, config: store.config,
+      tasks: store.tasks, notes: store.notes, team: store.team, dida: store.dida, config: store.config,
     };
     await fsp.writeFile(res.filePath, JSON.stringify(payload, null, 2), 'utf8');
     return { ok: true, toast: '备份已导出（不包含任何密钥与授权令牌）' };
@@ -1629,6 +1880,11 @@ function registerIpc() {
     store.replaceLocalTasks(merge.tasks);
     const mergeN = mergeNotes(store.notes, Array.isArray(raw.notes) ? raw.notes : []);
     store.replaceLocalNotes(mergeN.notes);
+    const teamIncoming = raw.team && Array.isArray(raw.team.dispatches) ? raw.team.dispatches : [];
+    if (teamIncoming.length) {
+      const mergeD = mergeDispatches(store.team.dispatches, teamIncoming);
+      store.replaceDispatches(mergeD.dispatches);
+    }
     store.meta.localUpdatedAt = Date.now();
     await store.saveData();
     broadcast();
@@ -1697,6 +1953,7 @@ async function boot() {
   syncTickTimer = setInterval(tickSync, 20000);
   didaTickTimer = setInterval(tickDida, 20000);
   reminderTimer = setInterval(tickReminders, 20000);
+  teamTickTimer = setInterval(tickTeam, 20000);
   setTimeout(tickReminders, 1500);
 
   nativeTheme.on('updated', () => {
@@ -1711,6 +1968,7 @@ async function boot() {
       tickSync();
       tickDida();
       tickReminders();
+      tickTeam();
     }, 4000);
   });
 
@@ -1721,6 +1979,11 @@ async function boot() {
   setTimeout(() => {
     if (isDidaConnected() && net.isOnline()) refreshDida({ reason: 'startup' }).catch(() => {});
   }, 1200);
+  setTimeout(() => {
+    if (store.config.team.enabled && String(store.config.team.myName || '').trim() && net.isOnline()) {
+      teamSyncNow({ manual: false }).catch(() => {});
+    }
+  }, 2600);
 
   broadcast();
 }
@@ -1776,7 +2039,7 @@ if (!app.requestSingleInstanceLock()) {
 }
 
 function cleanup() {
-  for (const t of [syncTickTimer, didaTickTimer, reminderTimer, saveConfigTimer, syncDebounceTimer, trayUpdateTimer, boundsSaveTimer, collapsedPosTimer]) {
+  for (const t of [syncTickTimer, didaTickTimer, reminderTimer, teamTickTimer, teamDebounceTimer, saveConfigTimer, syncDebounceTimer, trayUpdateTimer, boundsSaveTimer, collapsedPosTimer]) {
     if (t) clearTimeout(t);
   }
   cancelDidaAuth();

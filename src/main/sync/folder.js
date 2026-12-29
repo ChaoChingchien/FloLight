@@ -13,13 +13,14 @@ const FILE_NAME = 'floatdo-sync.json';
  * (Google Drive for desktop, OneDrive, 坚果云, 群晖 Drive…).
  */
 class FolderProvider {
-  constructor(settings) {
+  constructor(settings, fileName) {
     this.dir = String((settings && settings.dir) || '').trim();
     if (!this.dir) throw new AppError('请先填写同步文件夹路径');
+    this.fileName = fileName || FILE_NAME;
   }
 
   get file() {
-    return path.join(this.dir, FILE_NAME);
+    return path.join(this.dir, this.fileName);
   }
 
   async pull() {
@@ -36,6 +37,10 @@ class FolderProvider {
       json = JSON.parse(text);
     } catch {
       throw new AppError(`同步文件不是有效的 JSON：${this.file}`);
+    }
+    if (this.rawSnapshot) {
+      if (!json || typeof json !== 'object') throw new AppError(`同步文件格式不正确：${this.file}`);
+      return json;
     }
     const snap = normalizeSnapshot(json);
     if (!snap) throw new AppError(`同步文件格式不正确：${this.file}`);

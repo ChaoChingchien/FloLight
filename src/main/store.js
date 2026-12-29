@@ -7,6 +7,7 @@ const path = require('node:path');
 const { safeStorage } = require('electron');
 const { DEFAULT_FILTER, normalizeFilter } = require('./dida/filter');
 const { normalizeTask, normalizeNote } = require('./sync/merge');
+const { normalizeDispatch } = require('./team');
 const { isDateStr, todayStr } = require('./util/dates');
 
 const DEFAULT_CONFIG = {
@@ -34,6 +35,12 @@ const DEFAULT_CONFIG = {
     baseUrl: 'https://api.openai.com/v1',
     model: 'gpt-4o-mini',
     transcribeModel: 'whisper-1',
+  },
+  team: {
+    enabled: false,
+    myName: '',
+    path: '',
+    intervalMin: 5,
   },
   sync: {
     provider: 'off',
@@ -76,6 +83,10 @@ const ALLOWED_CONFIG_PREFIXES = [
   'ai.provider',
   'ai.baseUrl',
   'ai.model',
+  'team.enabled',
+  'team.myName',
+  'team.path',
+  'team.intervalMin',
   'sync.provider',
   'sync.intervalMin',
   'sync.folder',
@@ -128,6 +139,7 @@ class Store {
     this.config = clone(DEFAULT_CONFIG);
     this.tasks = [];
     this.notes = [];
+    this.team = { dispatches: [] };
     this.dida = { tasks: [], lists: [], fetchedAt: 0 };
     this.meta = {};
     this.secrets = {};
@@ -172,6 +184,9 @@ class Store {
       const raw = JSON.parse(await fsp.readFile(this.dataFile, 'utf8'));
       this.tasks = Array.isArray(raw.tasks) ? raw.tasks.map(normalizeTask).filter(Boolean) : [];
       this.notes = Array.isArray(raw.notes) ? raw.notes.map(normalizeNote).filter(Boolean) : [];
+      this.team = {
+        dispatches: raw.team && Array.isArray(raw.team.dispatches) ? raw.team.dispatches.map(normalizeDispatch).filter(Boolean) : [],
+      };
       if (raw.dida && typeof raw.dida === 'object') {
         this.dida = {
           tasks: Array.isArray(raw.dida.tasks) ? raw.dida.tasks.filter((t) => t && typeof t.id === 'string') : [],
@@ -183,6 +198,7 @@ class Store {
     } catch {
       this.tasks = [];
       this.notes = [];
+      this.team = { dispatches: [] };
       this.dida = { tasks: [], lists: [], fetchedAt: 0 };
       this.meta = {};
     }
@@ -251,7 +267,7 @@ class Store {
 
   async saveData() {
     this.dirty = false;
-    const out = { version: 1, tasks: this.tasks, notes: this.notes, dida: this.dida, meta: this.meta };
+    const out = { version: 1, tasks: this.tasks, notes: this.notes, team: this.team, dida: this.dida, meta: this.meta };
     await writeAtomic(this.dataFile, JSON.stringify(out));
   }
 
@@ -516,6 +532,85 @@ class Store {
 
   replaceLocalNotes(list) {
     this.notes = (list || []).map(normalizeNote).filter(Boolean);
+    this.scheduleDataSave();
+  }
+
+  // ---------- team dispatches ----------
+
+  addDispatch({ title, notes, assignee, from, due, priority } = {}) {
+    const t = String(title == null ? '' : title).replace(/\s+/g, ' ').trim().slice(0, 200);
+    if (!t) throw new Error('派发内容不能为空');
+    const now = Date.now();
+    const d = {
+      id: crypto.randomUUID(),
+      title: t,
+      notes: typeof notes === 'string' ? notes.slice(0, 2000) : '',
+      assignee: String(assignee == null ? '' : assignee).replace(/\s+/g, ' ').trim().slice(0, 40),
+      from: String(from == null ? '' : from).replace(/\s+/g, ' ').trim().slice(0, 40),
+      due: isDateStr(due) ? due : null,
+      priority: [0, 1, 2, 3].includes(priority) ? priority : 0,
+      status: 'open',
+      createdAt: now,
+      updatedAt: now,
+      doneAt: null,
+      deleted: false,
+      deletedAt: null,
+    };
+    this.team.dispatches.push(d);
+    this.scheduleDataSave();
+    return d;
+  }
+
+  findDispatch(id) {
+    return this.team.dispatches.find((d) => d.id === id && !d.deleted) || null;
+  }
+
+  updateDispatch(id, patch = {}) {
+    const d = this.findDispatch(id);
+    if (!d) throw new Error('这条派发不存在或已被撤回');
+    if ('title' in patch) {
+      const t = String(patch.title == null ? '' : patch.title).replace(/\s+/g, ' ').trim().slice(0, 200);
+      if (!t) throw new Error('派发内容不能为空');
+      d.title = t;
+    }
+    if ('notes' in patch) d.notes = String(patch.notes || '').slice(0, 2000);
+    if ('assignee' in patch) d.assignee = String(patch.assignee == null ? '' : patch.assignee).replace(/\s+/g, ' ').trim().slice(0, 40);
+    if ('due' in patch) d.due = isDateStr(patch.due) ? patch.due : null;
+    if ('priority' in patch) d.priority = [0, 1, 2, 3].includes(patch.priority) ? patch.priority : 0;
+    d.updatedAt = Date.now();
+    this.scheduleDataSave();
+    return d;
+  }
+
+  setDispatchStatus(id, status) {
+    const d = this.findDispatch(id);
+    if (!d) throw new Error('这条派发不存在或已被撤回');
+    const now = Date.now();
+    if (status === 'done') {
+      d.status = 'done';
+      d.doneAt = now;
+    } else {
+      d.status = 'open';
+      d.doneAt = null;
+    }
+    d.updatedAt = now;
+    this.scheduleDataSave();
+    return d;
+  }
+
+  deleteDispatch(id) {
+    const d = this.findDispatch(id);
+    if (!d) throw new Error('这条派发不存在或已被撤回');
+    const now = Date.now();
+    d.deleted = true;
+    d.deletedAt = now;
+    d.updatedAt = now;
+    this.scheduleDataSave();
+    return true;
+  }
+
+  replaceDispatches(list) {
+    this.team = { dispatches: (list || []).map(normalizeDispatch).filter(Boolean) };
     this.scheduleDataSave();
   }
 

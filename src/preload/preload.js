@@ -81,6 +81,17 @@ contextBridge.exposeInMainWorld('floatdo', {
     gdriveDisconnect: () => invoke('sync:gdriveDisconnect'),
   },
 
+  // team collaboration (shared floatdo-team.json)
+  team: {
+    save: (values) => invoke('team:save', values),
+    test: () => invoke('team:test'),
+    sync: () => invoke('team:sync'),
+    addDispatch: (payload) => invoke('dispatch:add', payload),
+    updateDispatch: (id, patch) => invoke('dispatch:update', id, patch),
+    completeDispatch: (id, done) => invoke('dispatch:complete', id, done),
+    deleteDispatch: (id) => invoke('dispatch:delete', id),
+  },
+
   // data & misc
   dataExport: () => invoke('data:export'),
   dataImport: () => invoke('data:import'),

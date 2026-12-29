@@ -35,12 +35,13 @@ function explainS3(err, what) {
  * 腾讯云 COS(S3 兼容), 七牛 Kodo 等.
  */
 class S3Provider {
-  constructor(settings = {}) {
+  constructor(settings = {}, fileName) {
     this.endpoint = String(settings.endpoint || '').trim().replace(/\/+$/, '');
     this.region = String(settings.region || 'auto').trim() || 'auto';
     this.bucket = String(settings.bucket || '').trim();
     this.prefix = String(settings.prefix || 'floatdo/').trim().replace(/^\/+/, '');
     if (this.prefix && !this.prefix.endsWith('/')) this.prefix += '/';
+    this.fileName = fileName || FILE_NAME;
     this.accessKeyId = String(settings.accessKeyId || '').trim();
     this.secretAccessKey = String(settings.secretKey || '');
     this.forcePathStyle = settings.forcePathStyle !== false;
@@ -64,7 +65,7 @@ class S3Provider {
   }
 
   get key() {
-    return `${this.prefix}${FILE_NAME}`;
+    return `${this.prefix}${this.fileName}`;
   }
 
   async pull() {
@@ -77,6 +78,10 @@ class S3Provider {
         json = JSON.parse(text);
       } catch {
         throw new AppError('云端同步文件不是有效的 JSON，可能已损坏');
+      }
+      if (this.rawSnapshot) {
+        if (!json || typeof json !== 'object') throw new AppError('云端同步文件格式不正确');
+        return json;
       }
       const snap = normalizeSnapshot(json);
       if (!snap) throw new AppError('云端同步文件格式不正确');

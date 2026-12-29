@@ -10,7 +10,8 @@
     general: ['常规', '外观、置顶、快捷键与开机启动'],
     dida: ['滴答清单', '连接滴答清单 / TickTick，把工作清单浮在桌面上'],
     filter: ['工作筛选', '决定哪些滴答清单任务有资格出现在浮窗里'],
-    sync: ['多端同步', '让几台电脑共享浮签里的本地待办与笔记'],
+    sync: ['多端同步', '让几台电脑（和手机）共享浮签里的本地待办与笔记'],
+    team: ['团队协作', '和同事共用一份团队文件：互相派发任务、回执进度，不用服务器'],
     ai: ['AI 助手', '接入你自己的大模型，让 AI 帮你排优先级、拆任务、整理笔记'],
     data: ['数据', '备份、清理与程序信息'],
   };
@@ -160,6 +161,7 @@
     renderDida();
     renderFilter();
     renderSync();
+    renderTeam();
     renderAi();
     renderData();
   }
@@ -995,6 +997,175 @@
   }
 
   // ---------------------------------------------------------------------
+  // Team page
+  // ---------------------------------------------------------------------
+  function teamPathHint() {
+    const prov = (state.sync && state.sync.provider) || 'off';
+    if (prov === 'folder') return '当前同步方式：本地文件夹。留空 = 团队文件（floatdo-team.json）放在与个人同步相同的文件夹；同事的电脑需要指向同一个共享文件夹（例如群晖 Drive 的共享目录）。';
+    if (prov === 'webdav') return '当前同步方式：WebDAV。填团队文件在服务器上的远程路径，例如 /团队/floatdo-team.json；每位成员都填同一个路径，并且都对所在目录有读写权限。';
+    if (prov === 's3') return '当前同步方式：S3 兼容存储。填团队文件的 key 前缀，例如 team/（默认 team/，会读写该前缀下的 floatdo-team.json）；所有成员要指向同一个 Bucket 与同一个前缀。';
+    if (prov === 'gdrive') return '当前是 Google Drive 直连，暂不支持团队协作；请到「多端同步」改用 文件夹 / WebDAV / S3。';
+    return '还没有选择同步方式：请先到「多端同步」配置 文件夹 / WebDAV / S3，团队协作会复用它们的连接信息。';
+  }
+
+  function renderTeam() {
+    if (!state || !state.team) return;
+    const t = state.team;
+    setChecked($('tgTeam'), t.enabled);
+    setValue($('teamName'), t.myName || '');
+    setValue($('teamPath'), t.path || '');
+    const sel = $('teamIntervalSel');
+    if (!Array.from(sel.options).some((o) => o.value === String(t.intervalMin))) {
+      const o = document.createElement('option');
+      o.value = String(t.intervalMin);
+      o.textContent = `${t.intervalMin} 分钟`;
+      sel.append(o);
+    }
+    sel.value = String(t.intervalMin || 5);
+    const prov = (state.sync && state.sync.provider) || 'off';
+    $('teamPath').placeholder = prov === 'webdav' ? '/团队/floatdo-team.json' : prov === 's3' ? 'team/' : '（留空 = 与个人同步同目录）';
+    $('teamPathHint').textContent = teamPathHint();
+
+    let st = '';
+    let cls = 'text-muted';
+    if (!t.enabled) st = '团队协作未开启。';
+    else if (t.status === 'syncing' || t.running) st = '团队同步中…';
+    else if (t.lastError) {
+      st = `团队同步失败：${t.lastError}`;
+      cls = 'text-err';
+    } else if (t.lastSyncAt) {
+      st = `团队同步正常 · 上次 ${fmtDateTime(t.lastSyncAt)} · 派给我 ${t.stats.toMe} 条 / 我派出 ${t.stats.byMe} 条`;
+      cls = 'text-ok';
+    } else st = '尚未同步：填好名字后点「立即同步」。';
+    const sr = $('teamResult');
+    sr.textContent = st;
+    sr.className = `field-hint ${cls}`;
+
+    const dl = $('teamMembers');
+    dl.textContent = '';
+    for (const m of t.members || []) {
+      if (m === t.myName) continue;
+      const o = document.createElement('option');
+      o.value = m;
+      dl.append(o);
+    }
+
+    const wrap = $('teamList');
+    wrap.textContent = '';
+    const list = t.dispatches || [];
+    if (!list.length) {
+      wrap.append(h('div', { class: 'field-hint text-muted' }, '还没有团队派发。在上面「发布派发」一条，或者等同事同步过来。'));
+      return;
+    }
+    for (const d of list) {
+      const mine = !!t.myName && d.from === t.myName;
+      const toMe = !!t.myName && d.assignee === t.myName;
+      const row = h('div', { class: `team-item${d.status === 'done' ? ' done' : ''}` });
+      const main = h('div', { class: 'team-main' });
+      const line1 = h('div', { class: 'team-title-row' });
+      line1.append(h('span', { class: `team-state ${d.status === 'done' ? 'done' : 'open'}` }, d.status === 'done' ? '已完成' : '待处理'));
+      line1.append(h('span', { class: 'team-item-title' }, d.title));
+      main.append(line1);
+      const bits = [`派给 ${d.assignee || '（未指定）'}`];
+      if (d.from) bits.push(`来自 ${d.from}`);
+      if (d.due) bits.push(`截止 ${d.due}`);
+      if (d.priority >= 2) bits.push(d.priority >= 3 ? '高优先级' : '中优先级');
+      if (d.status === 'done' && d.doneAt) bits.push(`${fmtDateTime(d.doneAt)} 完成`);
+      bits.push(mine ? '我发布的' : toMe ? '派给我的' : '团队动态');
+      main.append(h('div', { class: 'team-meta' }, bits.join(' · ')));
+      row.append(main);
+
+      const acts = h('div', { class: 'team-acts' });
+      if (toMe && d.status === 'open') {
+        acts.append(
+          h('button', { class: 'btn btn-ghost btn-sm', onclick: async () => { const r = await call(api.team.completeDispatch(d.id, true)); if (r.ok) showToast('已标记完成', 'success', 1800); } }, '标记完成'),
+        );
+      }
+      if (toMe && d.status === 'done') {
+        acts.append(
+          h('button', { class: 'btn btn-ghost btn-sm', onclick: async () => { const r = await call(api.team.completeDispatch(d.id, false)); if (r.ok) showToast('已重新打开', 'success', 1800); } }, '重新打开'),
+        );
+      }
+      if (mine) {
+        acts.append(
+          h('button', { class: 'btn btn-ghost btn-sm danger-ghost', onclick: async () => { if (!window.confirm(`撤回派发给 ${d.assignee} 的任务「${d.title}」？`)) return; const r = await call(api.team.deleteDispatch(d.id)); if (r.ok && r.toast) showToast(r.toast, 'success', 2000); } }, '撤回'),
+        );
+      }
+      if (acts.childNodes.length) row.append(acts);
+      wrap.append(row);
+    }
+  }
+
+  function collectTeamForm() {
+    return {
+      enabled: $('tgTeam').checked,
+      myName: $('teamName').value.trim(),
+      path: $('teamPath').value.trim(),
+      intervalMin: Number($('teamIntervalSel').value) || 5,
+    };
+  }
+
+  async function saveTeam({ silent = false } = {}) {
+    const v = collectTeamForm();
+    if (v.enabled && !v.myName) {
+      showToast('请先填写「我的名字」', 'error');
+      $('teamName').focus();
+      return { ok: false };
+    }
+    const r = await call(api.team.save(v), { silent });
+    if (!r.ok) return r;
+    delete $('teamName').dataset.dirty;
+    delete $('teamPath').dataset.dirty;
+    if (!silent) showToast('团队协作设置已保存', 'success', 2000);
+    return r;
+  }
+
+  function bindTeam() {
+    $('btnTeamSave').addEventListener('click', () => saveTeam());
+    $('btnTeamTest').addEventListener('click', async () => {
+      const saved = await saveTeam({ silent: true });
+      if (!saved.ok) return;
+      const el = $('teamResult');
+      el.textContent = '正在测试团队存储…';
+      el.className = 'field-hint text-muted';
+      const r = await call(api.team.test(), { silent: true });
+      if (r.ok) {
+        el.textContent = `团队存储可用：${r.message || '可读写'}`;
+        el.className = 'field-hint text-ok';
+      } else {
+        el.textContent = r.error || '测试失败';
+        el.className = 'field-hint text-err';
+      }
+    });
+    $('btnTeamSync').addEventListener('click', async () => {
+      const saved = await saveTeam({ silent: true });
+      if (!saved.ok) return;
+      const r = await call(api.team.sync());
+      if (r.ok && r.toast) showToast(r.toast, 'success', 2600);
+    });
+    $('btnDispatchAdd').addEventListener('click', async () => {
+      const title = $('dpTitle').value.trim();
+      const assignee = $('dpAssignee').value.trim();
+      if (!title) {
+        showToast('请填写要派发的任务内容', 'error');
+        $('dpTitle').focus();
+        return;
+      }
+      if (!assignee) {
+        showToast('请填写负责人（同事的名字）', 'error');
+        $('dpAssignee').focus();
+        return;
+      }
+      const res = await call(api.team.addDispatch({ title, assignee, due: $('dpDue').value || null, priority: Number($('dpPriority').value) || 0 }));
+      if (!res.ok) return;
+      $('dpTitle').value = '';
+      $('dpDue').value = '';
+      $('dpPriority').value = '0';
+      if (res.toast) showToast(res.toast, 'success', 2400);
+    });
+  }
+
+  // ---------------------------------------------------------------------
   // AI page
   // ---------------------------------------------------------------------
   function renderAi() {
@@ -1182,6 +1353,7 @@
     bindDida();
     bindFilter();
     bindSync();
+    bindTeam();
     bindAi();
     bindData();
     setTab('general');

@@ -776,7 +776,34 @@
         steps.append(row);
       });
       refresh();
-      bubble.append(steps, h('div', { class: 'meet-btn-row' }, addBtn, copyBtn));
+      const dispatchBtn = h(
+        'button',
+        {
+          class: 'ai-act ai-act-strong',
+          onclick: async () => {
+            const picked = m.items.filter((x) => x.checked && x.title && x.assignee);
+            if (!picked.length) {
+              showToast('这些行动项还没有负责人（@某人），先确认负责人再派发', 'info', 2600);
+              return;
+            }
+            const info = (state && state.team) || {};
+            if (!info.enabled || !info.myName) {
+              showToast('请先在「设置 → 团队协作」开启团队协作并填写我的名字', 'info', 3000);
+              api.openSettings('team');
+              return;
+            }
+            let n = 0;
+            for (const it of picked) {
+              const r = await api.team.addDispatch({ title: it.title, assignee: it.assignee, due: it.due || null, priority: it.priority || 0 });
+              if (r && r.ok) n++;
+            }
+            if (n) showToast(`已向团队派发 ${n} 条（${[...new Set(picked.map((x) => x.assignee))].join('、')}）`, 'success', 3000);
+            else showToast('派发失败，请稍后重试', 'error', 2600);
+          },
+        },
+        '派发到团队',
+      );
+      bubble.append(steps, h('div', { class: 'meet-btn-row' }, addBtn, dispatchBtn, copyBtn));
     } else if (mt.summary || (mt.decisions && mt.decisions.length)) {
       bubble.append(
         h('div', { class: 'meet-btn-row' }, h('button', { class: 'ai-act', onclick: () => saveAiAsNote({ content: meetingDispatchText(mt) }) }, '存为笔记')),
@@ -1176,7 +1203,7 @@
     });
     const check = h('button', {
       class: 'check',
-      title: '标记完成',
+      title: task.source === 'team' ? '标记完成并回执给发布人' : '标记完成',
       'aria-label': `标记完成：${task.title}`,
       onclick: (e) => {
         e.stopPropagation();
@@ -1188,6 +1215,7 @@
     const metas = [];
     if (meta) metas.push(h('span', { class: `meta-due ${meta.cls || ''}` }, meta.label));
     if (task.assignee) metas.push(h('span', { class: 'meta-assignee', title: `负责人：${task.assignee}` }, `@${task.assignee}`));
+    if (task.source === 'team') metas.push(h('span', { class: 'meta-team', title: `来自 ${task.from || '同事'} 的派发` }, `来自 ${task.from || '团队'}`));
     if (task.source === 'dida' && task.listName) {
       const dot = h('i');
       dot.style.background = task.listColor || '#8A8F98';
@@ -1449,6 +1477,7 @@
     }
     const res = await api.taskToggle(task.id, done);
     if (!res.ok) showToast(res.error || '操作失败', 'error', 3200);
+    else if (res.toast) showToast(res.toast, 'success', 2600);
   }
 
   async function onDelete(task) {
@@ -1501,7 +1530,7 @@
   // ---------------------------------------------------------------------
   async function setView(view) {
     if (!state) return;
-    const next = view === 'notes' ? 'notes' : 'tasks';
+    const next = view === 'notes' ? 'notes' : view === 'ai' ? 'ai' : 'tasks';
     if (ui.view === next) return;
     if (ui.view === 'notes') await flushNote();
     ui.view = next;
