@@ -38,9 +38,8 @@ def sd_segment(px, py, ax, ay, bx, by, r):
     return math.hypot(pax - bax * t, pay - bay * t) - r
 
 
-def render(size, background=True, margin=0.0):
+def render(size, background=True, margin=0.0, ss=4):
     """Return RGBA bytes (straight alpha) of the icon at `size` px."""
-    ss = 4  # supersampling
     out = bytearray(size * size * 4)
     for y in range(size):
         for x in range(size):

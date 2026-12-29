@@ -3,7 +3,7 @@
 > 常驻桌面的悬浮**工作台**：待办、笔记、AI 助手三合一。把**滴答清单**里属于工作的待办直接浮在桌面上，顺手勾掉；随手记笔记；把会议录音转成纪要、拆成待办并标好负责人；本地内容还能通过**同步文件夹 / 群晖 WebDAV / S3 / Google Drive** 在两台电脑与手机 / 平板之间同步。
 
 打开滴答清单、等它加载、再点进清单……工作里真正要紧的待办往往就差这一下，于是就想干脆把它贴在桌面上。
-浮签是一个 Windows 桌面悬浮小窗（Electron），无边框、始终置顶、不占任务栏，收起后只剩一条 204×56 的计数条；手机 / 平板端是同一套数据模型的 PWA + Capacitor 安卓壳（见 [docs/ANDROID.md](docs/ANDROID.md)）。
+浮签是一个 Windows 桌面悬浮小窗（Electron），无边框、始终置顶、不占任务栏，收起后只剩一条 204×56 的计数条；手机 / 平板端是同一套数据模型的 PWA + Capacitor 安卓壳，**安卓 APK 已可用一条命令构建**（`npm run android`，见 [docs/ANDROID.md](docs/ANDROID.md)）。
 
 ![浮窗主界面](docs/screenshots/widget-light.png)
 
@@ -27,7 +27,7 @@
   - **自由提问**：直接问「今天先做什么」，回复可复制或一键存为笔记。
 - **录音 → 转写 → 纪要 → 任务布置**：在「AI → 录音纪要」里选一段会议 / 通话录音（mp3 / m4a / wav / ogg / webm / mp4，≤ 24 MB），或直接粘贴会议文字。浮签调用 OpenAI 兼容的 `/audio/transcriptions` 转写（whisper-1 / gpt-4o-mini-transcribe / Groq whisper 等），再由大模型整理出**摘要、决定、行动项**；每条行动项带**负责人**与截止日期，勾选后一键加入待办（自动带上 @负责人，随同步带到其它设备），也可以「复制派发清单」直接发给同事。
 - **多端同步（四种方式任选）**：同步文件夹、群晖 WebDAV / NAS、S3 兼容存储（R2 / AWS / MinIO）、Google Drive 直连；本地待办与笔记都是 last-write-wins 合并（按 `updatedAt`，带删除墓碑），多台电脑改同一条不会互相覆盖。
-- **手机 / 平板**：`mobile/` 目录是纯前端的手机端应用（待办 + 笔记 + WebDAV / S3 同步），可当 PWA 装到主屏幕，也可用 Capacitor 打成安卓 APK（壳内走原生网络请求，无跨域问题）。详见 [docs/ANDROID.md](docs/ANDROID.md)。
+- **手机 / 平板（安卓）**：`mobile/` 是纯前端手机端应用（待办 + 笔记 + WebDAV / S3 同步）；可用 Capacitor 8 打成安卓 APK（`npm run android` → `dist/FloatDo-android-debug.apk`，壳内走原生网络请求免跨域，支持返回键、自适应图标与启动图），也可当 PWA 装到主屏幕。详见 [docs/ANDROID.md](docs/ANDROID.md)。
 - **团队协作（同事接入 · 互相派发）**：不用服务器——同事们把同一个团队文件 `floatdo-team.json` 放到共享位置（群晖共享文件夹 / 共享 WebDAV 路径 / 共享 S3 前缀，复用「多端同步」的连接方式）。你「发布派发」给同事的任务会出现在对方浮窗的待办里（带「来自你」标记），对方勾选完成，回执自动同步回来；同事派给你的也会出现在你的浮窗里。会议纪要里的行动项可以一键「派发到团队」。同步合并同样是 LWW + 墓碑。
 - **到期提醒**：滴答里带具体时刻的任务，到点前 10 分钟弹一次系统通知（被筛选隐藏的任务不提醒，可在设置里关闭）。
 - **外观与效率**：浅色「暖纸」/ 深色「夜墨」/ 跟随系统三种主题、不透明度 45%–100%、全局快捷键（默认 `Ctrl+Alt+T` 显示/隐藏）、开机自启、数据导出 / 导入。
@@ -240,10 +240,15 @@ npm run package -- --zip   # 额外生成 zip 方便拷贝分发
 
 `mobile/` 是一套零依赖的手机端页面（待办 + 笔记 + WebDAV / S3 同步），与桌面端共用 `floatdo-sync.json`：
 
+- **安卓 APK（Capacitor 8 壳，已可构建）**：仓库自带 `android/` 原生工程与一键构建脚本 —— `npm run android` 会同步 `mobile/` 资源、调用 Gradle 出包并复制到 `dist/FloatDo-android-debug.apk`（约 4 MB，debug 签名可直接装到手机）。壳内网络请求走原生 `CapacitorHttp`，群晖 WebDAV 等不返回 CORS 头的服务也能直连；已适配返回键（先关弹层 → 笔记退回待办 → 退出）、局域网明文 HTTP、自适应图标与暖纸启动图。
 - **免安装（PWA）**：把 `mobile/` 部署到任意 HTTPS 静态站点（或 `npx serve mobile` 后配合内网穿透），Android Chrome 打开后「添加到主屏幕」，可离线打开。S3 / R2 需给存储桶配置 CORS 规则（见 [docs/ANDROID.md](docs/ANDROID.md)）。
-- **安卓 App（Capacitor 壳）**：`npm i -D @capacitor/cli @capacitor/android && npx cap add android && npx cap sync android && npx cap open android`，壳内网络请求走原生 `CapacitorHttp`，群晖 WebDAV 等不返回 CORS 头的服务也能直连。`capacitor.config.json` 已配置好。
 - 同步设置里选 WebDAV 或 S3 后点「测试连接」「立即同步」；手机端每有改动 3.5 秒后自动同步，打开时也会自动拉取。
-- 详细步骤、CORS 规则与当前验证状态见 **[docs/ANDROID.md](docs/ANDROID.md)**。
+- 手机端只覆盖本地待办、笔记与同步；滴答清单镜像、AI 工作台、团队协作、专注 / 习惯等扩展模块在桌面端。
+- 构建环境（Node 22+ / JDK 21 / Android SDK Platform 36 + Build-Tools 36.0.0）、详细步骤、CORS 规则与验证状态见 **[docs/ANDROID.md](docs/ANDROID.md)**。
+
+| 待办 | 笔记 | 同步设置 | 笔记编辑 |
+|---|---|---|---|
+| ![手机-待办](docs/screenshots/mobile-tasks.png) | ![手机-笔记](docs/screenshots/mobile-notes.png) | ![手机-同步设置](docs/screenshots/mobile-settings.png) | ![手机-笔记编辑](docs/screenshots/mobile-note.png) |
 
 ### 八、团队协作：让同事的工作台接入进来
 
@@ -349,9 +354,11 @@ floatdo/
 │  ├─ index.html / mobile.css / app.js   待办、笔记、WebDAV 与 S3(R2) 同步（SigV4）
 │  ├─ core.js                 与桌面端一致的 LWW 合并 + 墓碑 + 快照格式
 │  └─ manifest.webmanifest / sw.js / icon.png
-├─ capacitor.config.json      安卓壳（Capacitor）配置：启用 CapacitorHttp 免跨域
+├─ capacitor.config.json      安卓壳（Capacitor）配置：启用 CapacitorHttp 免跨域、允许局域网明文 HTTP
+├─ android/                   Capacitor 安卓原生工程（Capacitor 8.7 / AGP 8.13 / compileSdk 36；包名 cn.floatdo.mobile，浮签图标与启动图，返回键处理）
+│  └─ app/src/main/           清单、Java 入口、res（自适应图标 / 启动图）；assets/public 由 cap sync 从 mobile/ 复制（不入库）
 ├─ test/                      node:test 测试（筛选、合并、滴答、四种同步、Google Drive、提醒、笔记、AI、负责人、移动端核心）
-├─ scripts/                   图标生成、演示数据、打包、QA 截图辅助
+├─ scripts/                   图标生成（桌面 + 安卓）、build-android.js 一键出 APK、演示数据、打包、QA 截图辅助
 ├─ assets/                    图标
 ├─ docs/                      参考项目调研 REFERENCES.md、安卓说明 ANDROID.md、README 用截图
 └─ .github/workflows/test.yml CI：push / PR 时运行 npm test
@@ -375,7 +382,7 @@ node --test test/ai.test.js      # 只跑某一个文件
 
 - 仅在 **Windows 11** 上实际验证过；代码按跨平台写，但 macOS / Linux 未测试。
 - 绿色版没有代码签名，首次运行时 Windows SmartScreen 可能提示「未知发布者」，选择「更多信息 → 仍要运行」即可。
-- **手机端**：`mobile/core.js` 的合并逻辑有单元测试，但 PWA 界面与 Capacitor 安卓工程**尚未在真机 / 模拟器上验证**（开发机缺少 Android SDK 34 与 Gradle，无法编译）。构建步骤与 CORS 说明见 [docs/ANDROID.md](docs/ANDROID.md)。
+- **手机端**：安卓 APK 已能构建（`npm run android`），手机端界面与 WebDAV 同步在 390×820 的 Chromium 窗口里按真机流程实测通过；但**未在真机或安卓模拟器上启动验证**（构建机无连接设备），APK 为 debug 签名，没有自动更新。构建步骤与 CORS 说明见 [docs/ANDROID.md](docs/ANDROID.md)。
 - **AI 能力依赖你的模型服务**：浮签只负责构造提示词与解析 JSON，输出质量取决于所选模型；不支持 `/audio/transcriptions` 的服务商无法使用「录音纪要」的转写步骤（可直接粘贴会议文字）。
 - 录音转写单文件上限 24 MB（约 25–50 分钟录音，取决于码率）；更长的会议请先压缩或分段。
 - 滴答任务在浮窗中不能编辑 / 删除 / 新建（开放 API 限制）；滴答任务不会持久化到本地数据库，离线时只能看到上次拉取到的内容，已完成状态需联网才能回写。
@@ -386,7 +393,7 @@ node --test test/ai.test.js      # 只跑某一个文件
 
 ## 路线图（作为一个"工作台"还缺什么）
 
-已经有的：待办（本地 + 滴答镜像）、笔记、工作筛选、多端同步、AI 助手（简报 / 拆解 / 整理 / 对话）、录音转写与会议纪要、任务负责人、到期提醒、手机端。
+已经有的：待办（本地 + 滴答镜像）、笔记、工作筛选、多端同步、AI 助手（简报 / 拆解 / 整理 / 对话）、录音转写与会议纪要、任务负责人、到期提醒、手机端（安卓 APK / PWA）。
 
 还值得继续补的（按价值排序）：
 
@@ -396,7 +403,7 @@ node --test test/ai.test.js      # 只跑某一个文件
 4. **派发渠道**：「复制派发清单」之外，直接发到企业微信 / 钉钉 / 飞书群机器人或生成邮件草稿。
 5. **子任务与清单分组**：本地任务增加分组 / 标签 / 父子层级，配合工作筛选做"项目视图"。
 6. **AI 语音实时转写与说话人区分**：当前是上传录音文件后整体转写；接入带 diarization 的服务可以区分"谁说了什么"。
-7. **安卓端产物**：本仓库提供 PWA 与 Capacitor 配置，但 APK 需要在装有 Android SDK 34+ 的机器上构建（见 docs/ANDROID.md）；后续可在 GitHub Actions 里加一条 Android 构建工作流并发布 Release。
+7. **安卓端发布流水线**：APK 已能本地一键构建（`npm run android`），下一步可在 GitHub Actions 里加一条 Android 构建工作流、配置正式签名并把 APK 挂到 Release；手机端功能也可继续对齐桌面端（如滴答镜像只读视图、AI 简报）。
 8. **每日自动备份**：定期把 `data.json` 另存一份可读副本（JSON / Markdown），误删或同步冲突时好恢复。
 9. **团队协作增强**：派发时的桌面提醒、接收方回复进度 / 退回、多份团队文件（多科室 / 多项目）、按成员查看工作量与完成率。
 

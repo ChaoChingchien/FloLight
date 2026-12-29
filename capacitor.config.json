@@ -3,7 +3,8 @@
   "appName": "浮签",
   "webDir": "mobile",
   "server": {
-    "androidScheme": "https"
+    "androidScheme": "https",
+    "cleartext": true
   },
   "plugins": {
     "CapacitorHttp": {

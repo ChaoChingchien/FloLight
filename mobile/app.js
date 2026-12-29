@@ -4,6 +4,11 @@
 
   const Core = window.FloatDoCore;
   const $ = (id) => document.getElementById(id);
+  const capPlugins = (window.Capacitor && window.Capacitor.Plugins) || {};
+  /** 是否运行在 Capacitor 安卓壳里（原生桥已注入） */
+  const isNativeShell = !!(window.Capacitor && typeof window.Capacitor.isNativePlatform === 'function'
+    ? window.Capacitor.isNativePlatform()
+    : capPlugins.CapacitorHttp);
   const STORE_KEY = 'floatdo.mobile.v1';
   const pad = (n) => String(n).padStart(2, '0');
   const ymd = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
@@ -1024,17 +1029,39 @@
     });
   }
 
+  /** 安卓返回键：先关弹层，再从笔记退回待办，最后才是退出应用 */
+  function bindAndroidBack() {
+    const AppPlugin = capPlugins.App;
+    if (!AppPlugin || typeof AppPlugin.addListener !== 'function') return;
+    AppPlugin.addListener('backButton', () => {
+      if (!$('taskSheet').hidden) return closeTaskSheet();
+      if (!$('noteSheet').hidden) return closeNoteSheet();
+      if (!$('settingsSheet').hidden) {
+        $('settingsSheet').hidden = true;
+        return;
+      }
+      if (ui.view !== 'tasks') {
+        ui.view = 'tasks';
+        main().scrollTop = 0;
+        render();
+        return;
+      }
+      if (typeof AppPlugin.exitApp === 'function') AppPlugin.exitApp();
+    });
+  }
+
   function init() {
     load();
     bind();
     render();
     updateSyncUI();
-    // PWA：注册离线缓存（仅 https 或 localhost 下生效）
-    if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
+    // PWA：注册离线缓存（仅浏览器里的 https / localhost；安卓壳内资源已打包在 APK 里，不能再让 SW 缓存住旧版本）
+    if (!isNativeShell && 'serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
       window.addEventListener('load', () => {
         navigator.serviceWorker.register('sw.js').catch(() => {});
       });
     }
+    bindAndroidBack();
     // 首次打开且有同步配置时，自动拉取一次
     setTimeout(() => {
       if (state.sync.provider !== 'off' && navigator.onLine !== false) syncNow(false);
