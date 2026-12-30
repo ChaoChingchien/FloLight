@@ -76,6 +76,7 @@
   };
 
   const api = {
+    lite: true,
     getState: () => INVOKE('state:get', []),
     onState: (cb) => on('state', cb),
     onToast: (cb) => on('toast', cb),

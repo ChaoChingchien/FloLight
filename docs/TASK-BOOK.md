@@ -383,3 +383,13 @@ python -B "$SKILL/check_run_manifest.py"       .workbuddy/audit/run-manifest.jso
 | P1：托盘图标落盘与退出清理 | 图标改落数据目录并在内容变化时刷新；`removeIcon` 同时注销热键、销毁图标并投递 `wmAppQuit` 结束托盘消息循环；通知 `SetAppData` 复用同一路径 |
 
 验证：`cd lite && go test ./...`（含无缓存 `-count=1`）全部通过，`npm run lite` 重新构建 `dist/FloLight-Lite/FloLightLite.exe`。全程命令行执行，未操作用户桌面鼠标键盘。
+
+### 10.6 第四轮 UI 拖动与透明边框修复（2026-12-31）
+
+| 用户反馈 | 根因与修复 | 验证 |
+|---|---|---|
+| 展开时标题栏无法拖动 | `.hd` 只写了 Electron 专有的 `-webkit-app-region: drag`，WebView2/Wails 不支持。补充 `.hd` / `.pill` 的 `--wails-draggable: drag` 与按钮区的 `no-drag`，走 Wails 原生 `HTCAPTION` 移动循环；原生拖动无前端回调，新增 `winPosTracker` + `positionWatchLoop` 在位置稳定后持久化 `x/y` | `TestWinPosTrackerSavesAfterNativeDragSettles`、`TestWidgetCSSDeclaresWailsNativeDragRegions` 通过 |
+| 胶囊拖动「拖两倍距离走一倍」、不跟手 | 前端用 `e.screenX`（CSS DIP）差值调 `runtime.WindowSetPosition`（Wails `SetPos` 收物理像素，200% DPI 下缩小一半）且每帧 rAF+IPC。轻量版改用原生拖动循环（不走 IPC、DPI 自适应）；同时 `handleDragTo` 兜底改为按 `GetCursorPos` 物理位移 + Win32 `SetWindowPos`（`SWP_NOZORDER` 不丢置顶） | `TestDragTargetPhysicalUsesCursorDeltaNotCSSDelta` 通过 |
+| 胶囊外始终有一个方框跟着 | ① `BackdropType` 默认 `Auto` 在 Windows 11 铺了 Mica 方形底色；② `DisableFramelessWindowDecorations: false` 触发 Wails `ExtendFrameIntoClientArea(1px)` 画 DWM 外框；③ 默认 `DWMWA_BORDER_COLOR` 描边。已改 `BackdropType: windows.None`、`DisableFramelessWindowDecorations: true` 并在启动时设 `DWMWA_BORDER_COLOR = DWMWA_COLOR_NONE` | 在**独立 Windows 桌面**（`CreateDesktopW` + `STARTUPINFO.Desktop`，不切用户桌面、不动鼠标键盘）启动新构建：`PrintWindow` 与 Win32 查询确认收起尺寸精确为 `204×56`、展开 `364×600`、`DWMWA_SYSTEMBACKDROP_TYPE=1`（无系统背景材质）、`WS_EX_NOREDIRECTIONBITMAP` 已启用 |
+
+另外 `scripts/build-lite.js` 增加兼容：构建时若目标 `dist` EXE 正被旧实例占用（Windows 文件锁），会先把旧 EXE 改名保留（不杀进程），再写入新版，避免构建失败或打扰正在运行的窗口。

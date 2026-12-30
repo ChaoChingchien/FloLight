@@ -2742,6 +2742,23 @@
   // Window interactions: pill drag, resize grip
   // ---------------------------------------------------------------------
   function bindPill() {
+    if (api.lite) {
+      // 轻量版（Wails）：胶囊拖动交给 CSS --wails-draggable: drag 的 Windows 原生移动循环，
+      // 避免每帧走 IPC 造成的不跟手，也避开 CSS 逻辑像素与 Win32 物理像素的高 DPI 比例误差。
+      // 未发生位移的点击（非展开按钮）依然展开浮窗。
+      let downX = 0;
+      let downY = 0;
+      els.pill.addEventListener('pointerdown', (e) => {
+        downX = e.screenX;
+        downY = e.screenY;
+      }, true);
+      els.pill.addEventListener('click', (e) => {
+        if (e.target.closest('#btnExpand')) return;
+        if (Math.hypot(e.screenX - downX, e.screenY - downY) > 10) return;
+        if (state && state.config.widget.collapsed) api.widgetCollapse(false);
+      });
+      return;
+    }
     els.pill.addEventListener('mousedown', (e) => {
       if (e.button !== 0) return;
       if (e.target.closest('#btnExpand')) return;

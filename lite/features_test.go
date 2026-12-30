@@ -37,6 +37,59 @@ func TestLegacyDataDirMigration(t *testing.T) {
 	}
 }
 
+func TestDragTargetPhysicalUsesCursorDeltaNotCSSDelta(t *testing.T) {
+	// 200% DPI 下鼠标物理移动 200px，但 CSS screenX 只走了 100px（dx=100）：
+	// 按物理位移计算必须移动 200px，而不是 100px。
+	nx, ny := dragTargetPhysical(100, 50, 400, 300, 600, 380)
+	if nx != 300 || ny != 130 {
+		t.Fatalf("dragTargetPhysical = (%d,%d), want (300,130)", nx, ny)
+	}
+	nx2, ny2 := dragTargetPhysical(100, 50, 400, 300, 350, 290)
+	if nx2 != 50 || ny2 != 40 {
+		t.Fatalf("reverse drag = (%d,%d), want (50,40)", nx2, ny2)
+	}
+}
+
+func TestWinPosTrackerSavesAfterNativeDragSettles(t *testing.T) {
+	var tr winPosTracker
+	// 初始同步，不应写
+	if save, _, _ := tr.tick(100, 100, 90, 40); save {
+		t.Fatal("should not save on initial tick")
+	}
+	// 连续拖动过程中位置不断变化，不应保存
+	for i := 1; i <= 5; i++ {
+		if save, _, _ := tr.tick(100+i*40, 100+i*20, 90, 40); save {
+			t.Fatal("should not save while position still moving")
+		}
+	}
+	// 停下后的第 1 个 tick 仍不保存，第 2 个 tick（位置稳定）保存一次
+	if save, _, _ := tr.tick(300, 200, 90, 40); save {
+		t.Fatal("should wait one more tick before saving")
+	}
+	save, x, y := tr.tick(300, 200, 90, 40)
+	if !save || x != 300 || y != 200 {
+		t.Fatalf("expected settled save at (300,200), got save=%v (%d,%d)", save, x, y)
+	}
+	// 之后保持不动不再重复写
+	if save, _, _ := tr.tick(300, 200, 300, 200); save {
+		t.Fatal("should not rewrite unchanged position")
+	}
+}
+
+func TestWidgetCSSDeclaresWailsNativeDragRegions(t *testing.T) {
+	css, err := os.ReadFile(filepath.Join("..", "src", "renderer", "widget", "widget.css"))
+	if err != nil {
+		t.Skipf("source css not available next to package: %v", err)
+	}
+	text := string(css)
+	if !strings.Contains(text, ".hd,") || !strings.Contains(text, "--wails-draggable: drag") {
+		t.Fatal("widget.css missing --wails-draggable: drag on .hd/.pill")
+	}
+	if !strings.Contains(text, "--wails-draggable: no-drag") {
+		t.Fatal("widget.css missing --wails-draggable: no-drag on interactive buttons")
+	}
+}
+
 func TestAlwaysOnTopConfigHelper(t *testing.T) {
 	st := NewStore(t.TempDir())
 	if !st.alwaysOnTopEnabled() {

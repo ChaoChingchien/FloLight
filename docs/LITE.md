@@ -164,4 +164,8 @@ npm test
 3. **窗口尺寸上限与收起**：默认 `MinWidth=300 / MinHeight=380` 与 `MaxWidth=640 / MaxHeight=900` 是浮窗档；切到设置页前放宽到 `Min(860,620) / Max(2400,1600)`，收起成 204×56 计数条前必须先把 `MinSize` 降到 `(204,56)`，否则窗口会被最小尺寸夹住。
 4. **Go 锁不可重入，网络调用绝不持锁**：`Store.mu` 内一律调用 `*Locked` 辅助函数（`hasSecretLocked`、`resolveModulesLocked`、`moduleOnLocked`…）；`p.Push` / `p.Pull` 等网络请求放到锁外执行。
 5. **托盘 / 快捷键消息循环**：必须在一个 `runtime.LockOSThread()` 的 goroutine 上创建隐藏窗口并跑 `GetMessageW` 循环；`RegisterHotKey` 与托盘图标都在该窗口线程上操作，改配置时通过 `PostMessage` 通知线程内重新注册。
+6. **浮窗拖动与透明边框（重要）**：
+   - 展开态标题栏 `.hd` 与收起胶囊 `.pill` 用 CSS `--wails-draggable: drag`（交互按钮 `.mode-seg` / `.hd-actions` / `.pill-expand` 设为 `no-drag`）——Wails 会走 Windows 原生 `HTCAPTION` 移动循环，跟手且不经过前端 IPC，也不受 200% DPI 下「CSS 逻辑像素 vs Win32 物理像素」2 倍比例差影响。**不要只写 `-webkit-app-region: drag`**（那是 Chromium/Electron 私有属性，WebView2 里不生效）；也不要再用 `screenX` 差值喂给 `runtime.WindowSetPosition`（Wails 的 `SetPos` 接收物理像素且会把 Z 序改成 `HWND_TOP`）。
+   - 原生拖动不触发前端 `dragEnd`，由 `positionWatchLoop`（400ms 轮询 + 稳定两拍判定）把新坐标写入 `config.json`。
+   - 纯透明窗口三件套：`WebviewIsTransparent: true`、`WindowIsTranslucent: true` + `BackdropType: windows.None`（`DWMSBT_NONE`，不铺 Mica 方形底色）、`DisableFramelessWindowDecorations: true`（不调用 `ExtendFrameIntoClientArea(1px)` 画 DWM 外框）；并在 `startup` 里把 `DWMWA_BORDER_COLOR` 设为 `DWMWA_COLOR_NONE`（`0xFFFFFFFE`）。否则胶囊四周会跟着一个方形边框 / 底色块。
 6. **冷启动白屏与调试**：生产版首次启动 WebView2 需要几秒；临时调试可 `go build -tags desktop,production,debug,devtools` 后按 `F12` 打开 DevTools。`lite/cmd/goshot` 是 QA 用的截图 / 坐标辅助小工具，不要用它来打扰日常使用者的桌面。

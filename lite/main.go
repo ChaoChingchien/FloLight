@@ -53,7 +53,8 @@ func main() {
 		Windows: &windows.Options{
 			WebviewIsTransparent:              true,
 			WindowIsTranslucent:               true,
-			DisableFramelessWindowDecorations: false,
+			BackdropType:                      windows.None, // 不用 Mica/亚克力，避免胶囊后面垫一块方形系统底色
+			DisableFramelessWindowDecorations: true,          // 不画 Windows 窗口外框与 Aero 阴影，胶囊外只留透明像素
 			WebviewUserDataPath:               webviewData,
 			WebviewGpuIsDisabled:              false,
 		},

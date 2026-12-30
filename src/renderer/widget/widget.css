@@ -3423,3 +3423,20 @@ body.view-insights .ft {
   text-align: center;
   background: var(--input-bg);
 }
+
+/* ==========================================================================
+   Wails 轻量版原生拖动：--wails-draggable 走 Windows HTCAPTION 原生移动循环
+   （Electron 仍走 -webkit-app-region，互不影响；自定义属性会继承到子元素）
+   ========================================================================== */
+.hd,
+.pill {
+  --wails-draggable: drag;
+}
+.hd-actions,
+.hd-actions *,
+.mode-seg,
+.mode-seg *,
+.pill .pill-expand,
+.pill .pill-expand * {
+  --wails-draggable: no-drag;
+}

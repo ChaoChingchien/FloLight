@@ -49,6 +49,7 @@ type Backend struct {
 	teamRunning    bool
 
 	dragStartX, dragStartY int
+	dragHwnd uintptr
 	cursorStartX, cursorStartY int
 	resizeStartW, resizeStartH int
 	hidden bool
@@ -104,6 +105,12 @@ func (s *Store) alwaysOnTopEnabled() bool {
 
 func (a *Backend) startup(ctx context.Context) {
 	a.ctx = ctx
+	applyTransparentWindowFrame()
+	// WebView2 首次加载 / 系统主题回调完成后 DWM 属性再补一次，确保胶囊外不出现方框描边
+	go func() {
+		time.Sleep(600 * time.Millisecond)
+		applyTransparentWindowFrame()
+	}()
 	a.restoreWindow()
 	if truthy(a.store.cfgGet("widget.collapsed")) {
 		_, _ = a.handleCollapse(true)
@@ -121,6 +128,68 @@ func (a *Backend) startup(ctx context.Context) {
 	}
 	go a.backgroundLoop()
 	go a.reminderLoop()
+	go a.positionWatchLoop()
+}
+
+// winPosTracker 判断窗口位置是否已稳定移动（原生 HTCAPTION 拖动不会回调前端 dragEnd，需要后台持久化）。
+type winPosTracker struct {
+	x, y   int
+	savedX int
+	savedY int
+	stable int
+	init   bool
+}
+
+func (t *winPosTracker) tick(x, y, savedX, savedY int) (bool, int, int) {
+	if !t.init {
+		t.x, t.y, t.savedX, t.savedY = x, y, savedX, savedY
+		t.init = true
+		t.stable = 0
+		return false, x, y
+	}
+	if x != t.x || y != t.y {
+		t.x, t.y = x, y
+		t.stable = 0
+		return false, x, y
+	}
+	t.stable++
+	if t.stable >= 2 && (x != t.savedX || y != t.savedY) {
+		t.savedX, t.savedY = x, y
+		return true, x, y
+	}
+	return false, x, y
+}
+
+func (a *Backend) positionWatchLoop() {
+	var tr winPosTracker
+	ticker := time.NewTicker(400 * time.Millisecond)
+	defer ticker.Stop()
+	for range ticker.C {
+		if a.ctx == nil {
+			continue
+		}
+		hwnd := findMainWindowHWND()
+		if hwnd == 0 {
+			continue
+		}
+		x, y := windowRectPos(hwnd)
+		a.store.mu.Lock()
+		win, _ := a.store.cfg["window"].(M)
+		sx, sy := 0, 0
+		if win != nil {
+			sx, sy = int(numf(win["x"])), int(numf(win["y"]))
+		}
+		save, nx, ny := tr.tick(x, y, sx, sy)
+		if save {
+			if win == nil {
+				win = M{"width": float64(364), "height": float64(560)}
+				a.store.cfg["window"] = win
+			}
+			win["x"], win["y"] = float64(nx), float64(ny)
+			a.store.saveConfigLocked()
+		}
+		a.store.mu.Unlock()
+	}
 }
 
 func (a *Backend) restoreWindow() {
@@ -1042,19 +1111,50 @@ func cursorPos() (int, int) {
 func (a *Backend) myName() string { return a.store.myName() }
 
 func (a *Backend) handleDragStart() string {
-	x, y := runtime.WindowGetPosition(a.ctx)
+	hwnd := findMainWindowHWND()
+	if hwnd == 0 {
+		return okJSON()
+	}
+	a.dragHwnd = hwnd
+	x, y := windowRectPos(hwnd)
 	a.dragStartX, a.dragStartY = x, y
 	a.cursorStartX, a.cursorStartY = cursorPos()
 	return okJSON()
 }
 
+// handleDragTo 兼容手动 IPC 拖动：delta 一律按物理鼠标位移（GetCursorPos）计算，再用 Win32 SetWindowPos
+// 直接落物理坐标，不受 CSS 像素 / DIP 比例（如 200% DPI）影响，也不会把窗口改成非置顶。
 func (a *Backend) handleDragTo(dx, dy float64) string {
-	runtime.WindowSetPosition(a.ctx, a.dragStartX+int(dx), a.dragStartY+int(dy))
+	hwnd := a.dragHwnd
+	if hwnd == 0 {
+		hwnd = findMainWindowHWND()
+	}
+	if hwnd == 0 {
+		return okJSON()
+	}
+	cx, cy := cursorPos()
+	nx, ny := dragTargetPhysical(a.dragStartX, a.dragStartY, a.cursorStartX, a.cursorStartY, cx, cy)
+	_ = dx
+	_ = dy
+	moveWindowPhysical(hwnd, nx, ny)
 	return okJSON()
 }
 
+// dragTargetPhysical 根据「物理鼠标位移」计算窗口新位置（与前端传入的 CSS 像素 dx/dy 无关）。
+func dragTargetPhysical(startWinX, startWinY, startCurX, startCurY, nowCurX, nowCurY int) (int, int) {
+	return startWinX + (nowCurX - startCurX), startWinY + (nowCurY - startCurY)
+}
+
 func (a *Backend) handleDragEnd() string {
-	x, y := runtime.WindowGetPosition(a.ctx)
+	hwnd := a.dragHwnd
+	if hwnd == 0 {
+		hwnd = findMainWindowHWND()
+	}
+	a.dragHwnd = 0
+	if hwnd == 0 {
+		return okJSON()
+	}
+	x, y := windowRectPos(hwnd)
 	a.store.mu.Lock()
 	if win, ok := a.store.cfg["window"].(M); ok {
 		win["x"] = float64(x)

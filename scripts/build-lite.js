@@ -90,5 +90,29 @@ log(`编译完成：${path.relative(ROOT, outExe)}（${(size / 1024 / 1024).toFi
 // 4. 放到 dist 目录，方便直接取用
 const distDir = path.join(ROOT, 'dist', 'FloLight-Lite');
 fs.mkdirSync(distDir, { recursive: true });
-fs.copyFileSync(outExe, path.join(distDir, 'FloLightLite.exe'));
-log(`已复制到 ${path.relative(ROOT, path.join(distDir, 'FloLightLite.exe'))}`);
+const distExe = path.join(distDir, 'FloLightLite.exe');
+try {
+  fs.copyFileSync(outExe, distExe);
+  log(`已复制到 ${path.relative(ROOT, distExe)}`);
+} catch (err) {
+  // Windows 下正在运行的 exe 被锁定：把旧 exe 改名挪开（Windows 允许重命名正在运行的映像），再写入新版
+  if (err && (err.code === 'EBUSY' || err.code === 'EPERM' || err.code === 'EACCES')) {
+    const parked = path.join(distDir, `FloLightLite.running-${process.pid}.exe`);
+    try {
+      fs.renameSync(distExe, parked);
+      fs.copyFileSync(outExe, distExe);
+      log(`检测到旧版正在运行（已保留运行中的旧文件为 ${path.basename(parked)}），新版已写入 ${path.relative(ROOT, distExe)}`);
+    } catch (inner) {
+      console.error(`目标 EXE 正在运行且重命名失败：${inner.message}`);
+      process.exit(1);
+    }
+  } else {
+    throw err;
+  }
+}
+// 顺手清理已不再被占用的历史 parked 文件（清理失败忽略）
+for (const name of fs.readdirSync(distDir)) {
+  if (name.startsWith('FloLightLite.running-') && name.endsWith('.exe')) {
+    try { fs.unlinkSync(path.join(distDir, name)); } catch { /* still in use */ }
+  }
+}
