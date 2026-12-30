@@ -3,7 +3,7 @@
 > 常驻桌面的悬浮**工作台**：待办、笔记、AI 助手三合一。把**滴答清单**里属于工作的待办直接浮在桌面上，顺手勾掉；随手记笔记；把会议录音转成纪要、拆成待办并标好负责人；本地内容还能通过**同步文件夹 / 群晖 WebDAV / S3 / Google Drive** 在两台电脑与手机 / 平板之间同步。
 
 打开滴答清单、等它加载、再点进清单……工作里真正要紧的待办往往就差这一下，于是就想干脆把它贴在桌面上。
-浮光是一个 Windows 桌面悬浮小窗，无边框、始终置顶、不占任务栏，收起后只剩一条 204×56 的计数条；提供两种桌面壳：**Electron 完整版**（功能最全）与 **Go + Wails 轻量版**（单文件 EXE 约 13 MB，同一个界面与数据，见 [docs/LITE.md](docs/LITE.md)）。手机 / 平板端是同一套数据模型的 PWA + Capacitor 安卓壳，**安卓 APK 已可用一条命令构建**（`npm run android`，见 [docs/ANDROID.md](docs/ANDROID.md)）。
+浮光是一个 Windows 桌面悬浮小窗，无边框、始终置顶、不占任务栏，收起后只剩一条 204×56 的计数条；提供两种桌面壳：**Go + Wails 轻量版（主力）**（单文件 EXE 约 13 MB，托盘 / 通知 / 快捷键 / 自启 / DPAPI / MCP 齐全，见 [docs/LITE.md](docs/LITE.md)）与 **Electron 完整版**（多 Google Drive 直连与跟随系统主题）。手机 / 平板端是同一套数据模型的 PWA + Capacitor 安卓壳，**安卓 APK 已可用一条命令构建**（`npm run android`，见 [docs/ANDROID.md](docs/ANDROID.md)）。
 
 > **关于名称**：本项目原名「浮签 FloatDo」，现已更名为**浮光 FloLight**（浮光跃金，取"浮在桌面上的一点时光"之意）。为不破坏已有数据与同步文件，内部标识保留不变：环境变量 `FLOATDO_DATA_DIR`、同步文件 `floatdo-sync.json` / `floatdo-team.json`、前端桥 `window.floatdo`、桌面 appId `cn.floatdo.desktop`、安卓包名 `cn.floatdo.mobile`；首次启动会把旧数据目录 `%APPDATA%\FloatDo` 自动复制到 `%APPDATA%\FloLight`。
 
@@ -30,9 +30,9 @@
 - **录音 → 转写 → 纪要 → 任务布置**：在「AI → 录音纪要」里选一段会议 / 通话录音（mp3 / m4a / wav / ogg / webm / mp4，≤ 24 MB），或直接粘贴会议文字。浮光调用 OpenAI 兼容的 `/audio/transcriptions` 转写（whisper-1 / gpt-4o-mini-transcribe / Groq whisper 等），再由大模型整理出**摘要、决定、行动项**；每条行动项带**负责人**与截止日期，勾选后一键加入待办（自动带上 @负责人，随同步带到其它设备），也可以「复制派发清单」直接发给同事。
 - **多端同步（四种方式任选）**：同步文件夹、群晖 WebDAV / NAS、S3 兼容存储（R2 / AWS / MinIO）、Google Drive 直连；本地待办与笔记都是 last-write-wins 合并（按 `updatedAt`，带删除墓碑），多台电脑改同一条不会互相覆盖。
 - **手机 / 平板（安卓）**：`mobile/` 是纯前端手机端应用（待办 + 笔记 + WebDAV / S3 同步）；可用 Capacitor 8 打成安卓 APK（`npm run android` → `dist/FloLight-android-debug.apk`，壳内走原生网络请求免跨域，支持返回键、自适应图标与启动图），也可当 PWA 装到主屏幕。详见 [docs/ANDROID.md](docs/ANDROID.md)。
-- **轻量版桌面（Go + Wails，约 13 MB）**：`lite/` 用 Go + 系统 WebView2 替换 Electron 外壳，**复用同一套界面与 `data.json` / 同步文件**，单文件 `dist/FloLight-Lite/FloLightLite.exe` 约 13 MB（`npm run lite` 构建）。支持本地待办 / 笔记 / 全部 15 个模块（含多项目、看板、子任务、标签、统计、逾期顺延）、文件夹 / WebDAV / S3 同步、团队协作、滴答口令 / OAuth、AI 助手与录音纪要。暂不支持 Google Drive、系统托盘、系统通知、开机自启 / 全局快捷键。详见 [docs/LITE.md](docs/LITE.md)。
+- **主力轻量版桌面（Go + Wails，约 13 MB）**：`lite/` 用 Go + 系统 WebView2 替换 Electron 外壳，**复用同一套界面与 `data.json` / 同步文件**，单文件 `dist/FloLight-Lite/FloLightLite.exe` 约 13 MB（`npm run lite` 构建，需 Go 1.26+）。支持系统托盘（右键显示/隐藏、收起/展开、同步、设置、退出；点 × 隐藏到托盘）、`Ctrl+Alt+T` 全局快捷键、开机自启、DPAPI 密钥加密、到期 / 专注系统通知、本地时刻（如 `今天 15:00`）、`Ctrl+K` 搜索、DPAPI 之外的每日 7 份滚动备份、`schemaVersion` 快照兼容与 16 个可选模块（含本地 `mcp` 服务）。仅未内置 Google Drive 直连与「跟随系统」主题。详见 [docs/LITE.md](docs/LITE.md)。
 - **团队协作（同事接入 · 互相派发）**：不用服务器——同事们把同一个团队文件 `floatdo-team.json` 放到共享位置（群晖共享文件夹 / 共享 WebDAV 路径 / 共享 S3 前缀，复用「多端同步」的连接方式）。你「发布派发」给同事的任务会出现在对方浮窗的待办里（带「来自你」标记），对方勾选完成，回执自动同步回来；同事派给你的也会出现在你的浮窗里。会议纪要里的行动项可以一键「派发到团队」。同步合并同样是 LWW + 墓碑。
-- **到期提醒**：滴答里带具体时刻的任务，到点前 10 分钟弹一次系统通知（被筛选隐藏的任务不提醒，可在设置里关闭）。
+- **到期提醒与快速搜索**：滴答与轻量版本地带具体时刻的待办，到点前 10 分钟弹一次系统通知（被筛选隐藏的任务不提醒，可在设置里关闭）；浮窗按 `Ctrl+K`（或点放大镜图标）可跨待办与笔记快速检索，方向键选择、`Enter` 直接打开。
 - **外观与效率**：浅色「暖纸」/ 深色「夜墨」/ 跟随系统三种主题、不透明度 45%–100%、**始终置顶开关**（「设置 → 常规 → 悬浮窗 → 始终置顶」，关掉后浮窗可被其它窗口盖住，Electron 版与轻量版都生效）、全局快捷键（默认 `Ctrl+Alt+T` 显示/隐藏）、开机自启、数据导出 / 导入。
 - **数据在你手里**：全部数据保存在本机；密钥用系统级加密存储（Windows DPAPI / macOS 钥匙串）；无遥测、不经过任何第三方服务器（除你自己配置的同步目标、AI 服务和滴答官方 API）。
 
@@ -100,7 +100,7 @@ npm run package -- --zip          # → dist/FloLight-win32-x64/FloLight.exe + d
 set ELECTRON_BUILDER_BINARIES_MIRROR=https://registry.npmmirror.com/-/binary/electron-builder-binaries/
 npm run package:installer         # → dist/desktop/FloLight-Setup-1.0.0.exe
 
-# 桌面轻量版（需要 Go 1.23+）
+# 桌面轻量版（需要 Go 1.26+）
 npm run lite
 
 # 安卓 APK
@@ -114,10 +114,10 @@ npm run android:release           # → dist/FloLight-android-release.apk（正�
 
 | 命令 | 作用 |
 |---|---|
-| `npm test` | 运行 117 个单元测试 / 端到端测试（无需 Electron 图形环境） |
+| `npm test` | 运行 118 个单元测试 / 端到端测试（无需 Electron 图形环境） |
 | `npm run icons` | 用纯 Python 标准库重新生成 `assets/` 下的图标（需要 Python 3） |
 | `npm run android:icons` | 重新生成安卓图标与启动图（修改图标后执行，再重打 APK） |
-| `npm run lite` | 构建 Go + Wails 轻量版 → `dist/FloLight-Lite/FloLightLite.exe`（约 13 MB；需要 Go 1.23+，见 docs/LITE.md） |
+| `npm run lite` | 构建 Go + Wails 轻量版 → `dist/FloLight-Lite/FloLightLite.exe`（约 13 MB；需要 Go 1.26+，见 docs/LITE.md） |
 
 ---
 
@@ -323,14 +323,16 @@ npm run android:release           # → dist/FloLight-android-release.apk（正�
 | **标签** | 扩展 | **关** | 任务行不显示标签、顶部标签筛选条消失；快速添加不再解析 `#标签`（标签数据保留） |
 | **统计复盘** | 扩展 | **关** | 浮窗的「统计」标签消失 |
 | **逾期顺延** | 扩展 | **关** | 逾期任务行上的「今天 / 明天」快捷按钮消失 |
+| **本地 MCP 服务（仅轻量版）** | 扩展 | **关** | `127.0.0.1` 上的 MCP HTTP 服务立即停止、端口释放（连接信息与 Token 数据保留） |
 
 **规则**
 
 - **关掉 = 没加**：对应的浮窗标签、设置页导航、按钮、后台定时器和 IPC 接口一起失效（直接调用会返回「模块未启用」）；界面上不会留下灰色不可用的入口。
 - **数据不删**：重新打开模块，笔记 / 习惯 / 重复规则都还在。
-- **默认不装扩展**：专注计时、习惯打卡、重复任务、四象限、多项目、看板、子任务、标签、统计复盘、逾期顺延默认关闭，只保留原有体验（待办 / 笔记 / AI 等基础模块）；想要哪个开哪个，浮窗标题栏会自动把切换条排成第二行放得下。
+- **默认不装扩展**：专注计时、习惯打卡、重复任务、四象限、多项目、看板、子任务、标签、统计复盘、逾期顺延、本地 MCP（轻量版）默认关闭，只保留原有体验（待办 / 笔记 / AI 等基础模块）；想要哪个开哪个，浮窗标题栏会自动把切换条排成第二行放得下。
 - **子任务 / 标签 / 逾期顺延怎么用**：打开「子任务清单」后，编辑任务时可以在「子任务」里逐条添加步骤并勾选，任务行会显示 `☑ 1/2`；打开「标签」后，快速添加直接写 `#工作 #P1 !3`（`!1~!3` 或 `!低/中/高` 会设优先级），编辑任务时可改标签，上方出现标签筛选条；打开「逾期顺延」后，逾期任务右侧多出「今天」「明天」两个按钮，一键挪日期。统计复盘视图展示未完成 / 今日完成 / 逾期 / 累计完成、近 7 天完成柱状图和各项目进度。
 - 扩展模块的数据说明：**专注记录与习惯打卡目前只保存在本机**（`data.json`），不参与多端同步；重复任务、项目归属（`projectId`）和看板状态（`status`）都是任务的字段，项目列表与任务一起随同步文件合并（LWW）。
+- **本地 MCP（仅轻量版）**：打开「本地 MCP 服务」后，设置页会出现地址（默认 `http://127.0.0.1:38471/mcp`）与 Bearer Token 卡片，可一键复制或轮换；工具包括 `list_tasks` / `add_task` / `complete_task` / `list_notes` / `list_dispatches`，仅监听本机，详见 [docs/LITE.md](docs/LITE.md#本地-mcp-服务可选模块-mcp默认关闭)。
 - **多项目 + 看板怎么用**：打开「多项目」后，待办视图顶部出现项目筛选条（`+` 新建，选中项目后点 `×` 删除，任务会回到「未归属」）；编辑任务时可选择所属项目，在当前项目下新增任务会自动归属。再打开「看板视图」后，标题栏多出「看板」标签：本机待办按「待办 / 进行中 / 已完成」三列展示，拖拽卡片换列或点卡片上的「开始 / 完成 / 撤销」，顶部项目条可只看某个项目的看板。两个模块互相独立，只开其中一个也能用。
 
 **截图**

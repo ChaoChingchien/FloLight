@@ -4,7 +4,7 @@
  * 构建轻量版 FloLight Lite（Go + Wails v2 + 系统 WebView2，复用同一套原生 HTML/CSS/JS 界面）。
  *
  * 用法：node scripts/build-lite.js
- * 前置：安装 Go 1.23+（脚本会自动在 PATH 以及 F:/tools/go/bin、C:/Program Files/Go/bin 里找 go）。
+ * 前置：安装 Go 1.26+（与 lite/go.mod 的 go 指令一致）（脚本会自动在 PATH 以及 F:/tools/go/bin、C:/Program Files/Go/bin 里找 go）。
  * 产物：lite/build/FloLightLite.exe（约 14 MB），并复制到 dist/FloLight-Lite/FloLightLite.exe。
  */
 const fs = require('node:fs');
@@ -64,7 +64,7 @@ fs.writeFileSync(
 // 2. 找 Go 工具链
 const go = findGo();
 if (!go) {
-  console.error('找不到 Go 工具链：请安装 Go 1.23+ 并加入 PATH（或设置环境变量 GO 指向 go.exe）。');
+  console.error('找不到 Go 工具链：请安装 Go 1.26+ 并加入 PATH（或设置环境变量 GO 指向 go.exe）。');
   process.exit(1);
 }
 const ver = spawnSync(go, ['version'], { encoding: 'utf8' }).stdout.trim();

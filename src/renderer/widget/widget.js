@@ -24,6 +24,7 @@
     note: '<path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/><path d="M9 12h6M9 16h4"/>',
     send: '<path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/>',
     spark: '<path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3Z"/><path d="M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9L19 15Z"/>',
+    search: '<circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/>',
   };
 
   function svg(name, size = 16, strokeWidth = 1.9) {
@@ -114,6 +115,12 @@
     footnote: $('footnote'),
     grip: $('grip'),
     toast: $('toast'),
+    btnSearch: $('btnSearch'),
+    searchOverlay: $('searchOverlay'),
+    searchInput: $('searchInput'),
+    searchClear: $('searchClear'),
+    searchResults: $('searchResults'),
+    searchIco: $('searchIco'),
   };
 
   let state = null;
@@ -148,6 +155,14 @@
     /** 看板拖拽中的任务 */
     drag: null,
     boardBusy: false,
+    /** Ctrl+K 快速搜索 */
+    searchOpen: false,
+    searchSeq: 0,
+    searchTimer: null,
+    searchResults: null,
+    searchFlat: [],
+    searchActive: 0,
+    searchError: '',
   };
 
   // ---------------------------------------------------------------------
@@ -1911,6 +1926,15 @@
         d.due = e.target.value;
       },
     });
+    const timeInput = h('input', {
+      type: 'time',
+      class: 'editor-time',
+      title: '具体时刻（可选，到点会系统提醒）',
+      value: d.dueTime || '',
+      onchange: (e) => {
+        d.dueTime = e.target.value;
+      },
+    });
     const sel = h('select', {
       onchange: (e) => {
         d.priority = Number(e.target.value);
@@ -2006,7 +2030,7 @@
     if (modOn('subtasks')) {
       checkBlock = renderEditorChecklist(task);
     }
-    const row = h('div', { class: 'editor-row' }, date, sel);
+    const row = h('div', { class: 'editor-row' }, date, timeInput, sel);
     if (repeatSel) row.append(repeatSel);
     if (projectSel) row.append(projectSel);
     const actions = h(
@@ -2374,7 +2398,7 @@
     if (ui.editingId === task.id) return;
     ui.editingId = task.id;
     ui.editDraft = {
-      title: task.title, due: task.due || '', priority: task.priority || 0, assignee: task.assignee || '',
+      title: task.title, due: task.due || '', dueTime: task.dueTime || '', priority: task.priority || 0, assignee: task.assignee || '',
       repeat: task.repeat || '', projectId: task.projectId || '',
       tags: (task.tags || []).join(' '),
       checklist: (task.checklist || []).map((c) => ({ id: c.id, text: c.text, done: !!c.done })),
@@ -2397,7 +2421,7 @@
       showToast('任务内容不能为空', 'error', 2000);
       return;
     }
-    const patch = { title, due: d.due || null, priority: d.priority, assignee: (d.assignee || '').trim() };
+    const patch = { title, due: d.due || null, dueTime: d.dueTime || '', priority: d.priority, assignee: (d.assignee || '').trim() };
     if (modOn('repeat')) patch.repeat = d.repeat || '';
     if (modOn('projects')) patch.projectId = d.projectId || '';
     if (modOn('tags')) patch.tags = parseTagInput(d.tags || '');
@@ -2643,12 +2667,31 @@
       return;
     }
     let due = ui.due;
-    const m = text.match(/^(今天|明天|后天|大后天|下下周[一二三四五六日天]|下周[一二三四五六日天]|周[一二三四五六日天]|星期[一二三四五六日天])[\s,，]+(.+)$/);
+    let dueTime = null;
+    const m = text.match(
+      /^(今天|明天|后天|大后天|下下周[一二三四五六日天]|下周[一二三四五六日天]|周[一二三四五六日天]|星期[一二三四五六日天])(?:\s*(\d{1,2})[:：](\d{2}))?[\s,，]+(.+)$/,
+    );
     if (m) {
       const parsed = parseNaturalDate(m[1]);
       if (parsed) {
         if (!due) due = parsed;
-        text = m[2].trim();
+        if (m[2] !== undefined) {
+          const hh = Number(m[2]);
+          const mm = Number(m[3]);
+          if (hh >= 0 && hh <= 23 && mm >= 0 && mm <= 59) dueTime = `${pad(hh)}:${pad(mm)}`;
+        }
+        text = m[4].trim();
+      }
+    } else if (due) {
+      // 已经用日期按钮选好了日期，输入框里只写时刻也行：「15:00 开会」
+      const tm = text.match(/^(\d{1,2})[:：](\d{2})[\s,，]+(.+)$/);
+      if (tm) {
+        const hh = Number(tm[1]);
+        const mm = Number(tm[2]);
+        if (hh >= 0 && hh <= 23 && mm >= 0 && mm <= 59) {
+          dueTime = `${pad(hh)}:${pad(mm)}`;
+          text = tm[3].trim();
+        }
       }
     }
     let quickTags = [];
@@ -2674,6 +2717,7 @@
     }
     ui.adding = true;
     const payload = { title: text, due: due || null };
+    if (dueTime) payload.dueTime = dueTime;
     if (modOn('projects')) {
       const pid = activeProjectId();
       if (pid) payload.projectId = pid;
@@ -2784,8 +2828,214 @@
   // ---------------------------------------------------------------------
   // Boot
   // ---------------------------------------------------------------------
+  // ---------------------------------------------------------------------
+  // Ctrl+K 全局快速搜索（跨待办与笔记）
+  // ---------------------------------------------------------------------
+  function searchHay(t) {
+    return [t && t.title, t && t.notes, ((t && t.tags) || []).join(' '), t && t.assignee].join('\n').toLowerCase();
+  }
+
+  function openSearch() {
+    ui.searchOpen = true;
+    ui.searchError = '';
+    ui.searchResults = null;
+    ui.searchFlat = [];
+    ui.searchActive = 0;
+    els.searchOverlay.hidden = false;
+    document.body.classList.add('search-open');
+    els.searchInput.value = '';
+    els.searchClear.hidden = true;
+    renderSearchResults();
+    setTimeout(() => {
+      try {
+        els.searchInput.focus();
+      } catch {
+        /* ignore */
+      }
+    }, 20);
+  }
+
+  function closeSearch() {
+    if (!ui.searchOpen) return;
+    ui.searchOpen = false;
+    if (ui.searchTimer) {
+      clearTimeout(ui.searchTimer);
+      ui.searchTimer = null;
+    }
+    els.searchOverlay.hidden = true;
+    document.body.classList.remove('search-open');
+    try {
+      els.searchInput.blur();
+    } catch {
+      /* ignore */
+    }
+  }
+
+  async function runSearch(raw) {
+    const query = String(raw || '').trim();
+    const seq = ++ui.searchSeq;
+    if (!query) {
+      ui.searchResults = null;
+      ui.searchFlat = [];
+      renderSearchResults();
+      return;
+    }
+    let res;
+    try {
+      if (typeof api.search === 'function') {
+        res = await api.search(query);
+      } else {
+        const lo = query.toLowerCase();
+        const tasks = ((state && state.tasks) || []).filter((t) => searchHay(t).includes(lo)).slice(0, 20);
+        const notes = ((state && state.notes) || [])
+          .filter((n) => `${n.title || ''}\n${n.body || ''}`.toLowerCase().includes(lo))
+          .slice(0, 20);
+        res = { ok: true, results: { query, tasks, notes } };
+      }
+    } catch (err) {
+      res = { ok: false, error: String((err && err.message) || err) };
+    }
+    if (seq !== ui.searchSeq) return;
+    if (!res || !res.ok) {
+      ui.searchError = (res && res.error) || '搜索失败';
+      ui.searchResults = { query, tasks: [], notes: [] };
+    } else {
+      ui.searchError = '';
+      ui.searchResults = res.results || { query, tasks: [], notes: [] };
+    }
+    ui.searchActive = 0;
+    renderSearchResults();
+  }
+
+  function renderSearchResults() {
+    const box = els.searchResults;
+    if (!box) return;
+    box.textContent = '';
+    const q = els.searchInput.value.trim();
+    if (!q) {
+      ui.searchFlat = [];
+      box.append(
+        h('div', { class: 'search-empty' }, '输入关键词，跨本机待办、滴答清单任务与笔记搜索'),
+        h('div', { class: 'search-tip' }, '试试搜项目名、标签、负责人或笔记里的一句话'),
+      );
+      return;
+    }
+    if (ui.searchError) {
+      box.append(h('div', { class: 'search-empty' }, ui.searchError));
+      return;
+    }
+    const res = ui.searchResults;
+    if (!res) {
+      box.append(h('div', { class: 'search-empty' }, '搜索中…'));
+      return;
+    }
+    const tasks = res.tasks || [];
+    const notes = res.notes || [];
+    ui.searchFlat = [];
+    if (!tasks.length && !notes.length) {
+      box.append(h('div', { class: 'search-empty' }, `没有找到与「${q}」相关的待办或笔记`));
+      return;
+    }
+    const addGroup = (title, count) => {
+      box.append(h('div', { class: 'search-group' }, h('span', {}, title), h('span', { class: 'search-group-count' }, String(count))));
+    };
+    const addRow = (item, main, sub) => {
+      const idx = ui.searchFlat.length;
+      ui.searchFlat.push(item);
+      const row = h(
+        'button',
+        {
+          class: `search-row${idx === ui.searchActive ? ' active' : ''}`,
+          type: 'button',
+          dataset: { idx: String(idx) },
+          onmouseenter: () => {
+            if (ui.searchActive !== idx) {
+              ui.searchActive = idx;
+              updateSearchActive();
+            }
+          },
+          onclick: () => openSearchResult(item),
+        },
+        h('span', { class: `search-kind ${item.kind}` }, item.kind === 'note' ? '笔记' : item.data.source === 'dida' ? '滴答' : '待办'),
+        h('span', { class: 'search-main' }, h('span', { class: 'search-title' }, main), sub ? h('span', { class: 'search-sub' }, sub) : null),
+      );
+      box.append(row);
+    };
+    if (tasks.length) {
+      addGroup('待办', tasks.length);
+      for (const t of tasks) {
+        const bits = [];
+        if (t.due) bits.push(`${t.due}${t.dueTime ? ` ${t.dueTime}` : ''}`);
+        else if (t.source === 'dida') bits.push('滴答清单');
+        if (t.priority >= 3) bits.push('高优先级');
+        if (t.assignee) bits.push(`@${t.assignee}`);
+        if ((t.tags || []).length) bits.push((t.tags || []).map((x) => `#${x}`).join(' '));
+        if (t.source === 'local' && t.notes) bits.push(t.notes.slice(0, 40));
+        addRow({ kind: 'task', data: t }, t.title || '（无标题）', bits.join(' · '));
+      }
+    }
+    if (notes.length) {
+      addGroup('笔记', notes.length);
+      for (const n of notes) {
+        const preview = String(n.body || '').replace(/\s+/g, ' ').trim().slice(0, 56);
+        addRow({ kind: 'note', data: n }, n.title || '（无标题笔记）', preview);
+      }
+    }
+  }
+
+  function updateSearchActive() {
+    const rows = Array.from(els.searchResults.querySelectorAll('.search-row'));
+    rows.forEach((r) => {
+      const on = Number(r.dataset.idx) === ui.searchActive;
+      r.classList.toggle('active', on);
+      if (on && typeof r.scrollIntoView === 'function') {
+        try {
+          r.scrollIntoView({ block: 'nearest' });
+        } catch {
+          /* ignore */
+        }
+      }
+    });
+  }
+
+  function moveSearch(delta) {
+    const flat = ui.searchFlat || [];
+    if (!flat.length) return;
+    ui.searchActive = (ui.searchActive + delta + flat.length) % flat.length;
+    updateSearchActive();
+  }
+
+  async function openSearchResult(item) {
+    if (!item) return;
+    closeSearch();
+    if (item.kind === 'note') {
+      await setView('notes');
+      if (typeof openNote === 'function') openNote(item.data.id);
+      return;
+    }
+    const t = item.data;
+    ui.projectId = '';
+    ui.tagFilter = '';
+    if (state && state.config.widget.tab !== 'all') {
+      try {
+        await api.widgetSetTab('all');
+      } catch {
+        /* ignore */
+      }
+    }
+    await setView('tasks');
+    if (t.source === 'local') {
+      const latest = ((state && state.tasks) || []).find((x) => x.id === t.id) || t;
+      startEdit(latest);
+    } else {
+      showToast(`滴答清单任务：${t.title || ''}`, 'info', 2200);
+    }
+  }
+
   function bindEvents() {
     els.syncIco.innerHTML = svg('sync', 15.5, 2.05);
+    if (els.btnSearch) els.btnSearch.innerHTML = svg('search', 15.5, 2.05);
+    if (els.searchIco) els.searchIco.innerHTML = svg('search', 14, 2.2);
     els.btnSettings.innerHTML = svg('gear', 15.5, 1.85);
     els.btnCollapse.innerHTML = svg('minus', 15.5, 2.1);
     els.btnClose.innerHTML = svg('x', 15, 2.1);
@@ -2826,6 +3076,56 @@
       }
     });
 
+    if (els.btnSearch) els.btnSearch.addEventListener('click', () => openSearch());
+    if (els.searchOverlay) {
+      els.searchOverlay.addEventListener('mousedown', (e) => {
+        if (e.target === els.searchOverlay) closeSearch();
+      });
+      els.searchInput.addEventListener('input', () => {
+        const v = els.searchInput.value;
+        els.searchClear.hidden = !v;
+        if (ui.searchTimer) clearTimeout(ui.searchTimer);
+        ui.searchTimer = setTimeout(() => {
+          ui.searchTimer = null;
+          runSearch(els.searchInput.value);
+        }, 90);
+      });
+      els.searchClear.addEventListener('click', () => {
+        els.searchInput.value = '';
+        els.searchClear.hidden = true;
+        ui.searchResults = null;
+        renderSearchResults();
+        els.searchInput.focus();
+      });
+      els.searchInput.addEventListener('keydown', (e) => {
+        if (e.isComposing || e.keyCode === 229) return;
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          closeSearch();
+        } else if (e.key === 'ArrowDown') {
+          e.preventDefault();
+          moveSearch(1);
+        } else if (e.key === 'ArrowUp') {
+          e.preventDefault();
+          moveSearch(-1);
+        } else if (e.key === 'Enter') {
+          e.preventDefault();
+          const flat = ui.searchFlat || [];
+          if (flat.length) openSearchResult(flat[Math.min(ui.searchActive, flat.length - 1)]);
+        }
+      });
+    }
+    window.addEventListener('keydown', (e) => {
+      if (e.isComposing || e.keyCode === 229) return;
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.key === 'k' || e.key === 'K')) {
+        e.preventDefault();
+        if (ui.searchOpen) closeSearch();
+        else openSearch();
+      } else if (e.key === 'Escape' && ui.searchOpen && e.target !== els.searchInput) {
+        e.preventDefault();
+        closeSearch();
+      }
+    });
     els.btnSettings.addEventListener('click', () => api.openSettings('general'));
     els.btnCollapse.addEventListener('click', () => api.widgetCollapse(true));
     els.btnClose.addEventListener('click', () => api.widgetHide());

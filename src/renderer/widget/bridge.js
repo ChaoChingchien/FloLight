@@ -122,6 +122,11 @@
 
     configSet: (path, value) => INVOKE('config:set', [path, value]),
     secretSet: (key, value) => INVOKE('secret:set', [key, value]),
+    search: (q) => INVOKE('search:query', [q]),
+    mcp: {
+      status: () => INVOKE('mcp:status', []),
+      rotateToken: () => INVOKE('mcp:rotateToken', []),
+    },
 
     widgetCollapse: (flag) => INVOKE('widget:collapse', [flag]),
     widgetHide: () => INVOKE('widget:hide', []),

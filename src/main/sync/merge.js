@@ -24,6 +24,12 @@ function normalizeTask(raw) {
     done: !!raw.done,
     doneAt: raw.doneAt == null ? null : num(raw.doneAt, null),
     due: parseDateStr(raw.due) ? raw.due : null,
+    /** 具体时刻（轻量版本地待办支持）：HH:MM 与对应的 RFC3339 时间点 */
+    dueTime: typeof raw.dueTime === 'string' && /^([01]?\d|2[0-3]):[0-5]\d$/.test(raw.dueTime.trim())
+      ? raw.dueTime.trim().padStart(5, '0')
+      : null,
+    dueAt: typeof raw.dueAt === 'string' && !Number.isNaN(Date.parse(raw.dueAt)) ? raw.dueAt : null,
+    allDay: !!raw.allDay,
     priority: [0, 1, 2, 3].includes(raw.priority) ? raw.priority : 0,
     assignee: typeof raw.assignee === 'string' ? raw.assignee.trim().slice(0, 40) : '',
     /** 重复规则（重复任务模块）：''=不重复 · daily / weekdays / weekly / monthly */
@@ -174,6 +180,7 @@ function mergeTasks(localTasks = [], remoteTasks = []) {
         out.push(l);
         if (
           lu > ru || l.deleted !== r.deleted || l.done !== r.done || l.title !== r.title || l.due !== r.due ||
+          l.dueTime !== r.dueTime || l.dueAt !== r.dueAt ||
           l.priority !== r.priority || l.assignee !== r.assignee || l.repeat !== r.repeat ||
           l.projectId !== r.projectId || l.status !== r.status ||
           JSON.stringify(l.tags) !== JSON.stringify(r.tags) || JSON.stringify(l.checklist) !== JSON.stringify(r.checklist)

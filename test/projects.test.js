@@ -197,3 +197,19 @@ test('mobile core keeps tags/checklist and store saves them', () => {
   assert.deepEqual(s.findLocalTask(task.id).tags, ['改']);
   assert.equal(s.findLocalTask(task.id).checklist[0].done, true);
 });
+
+test('lite dueTime/dueAt fields survive normalizeTask and mergeTasks (and mobile core)', () => {
+  const t = normalizeTask(makeTask({ due: '2026-12-31', dueTime: '15:00', dueAt: '2026-12-31T15:00:00+08:00', allDay: false }));
+  assert.equal(t.dueTime, '15:00');
+  assert.equal(t.dueAt, '2026-12-31T15:00:00+08:00');
+  assert.equal(t.allDay, false);
+  const m = mergeTasks([t], [normalizeTask(makeTask({ due: '2026-12-31', dueTime: '16:30', dueAt: '2026-12-31T16:30:00+08:00', updatedAt: 2000 }))]);
+  assert.equal(m.tasks[0].dueTime, '16:30');
+  assert.equal(m.tookRemote, true);
+  const localNewer = normalizeTask({ ...t, dueTime: '17:00', updatedAt: 3000 });
+  const mPush = mergeTasks([localNewer], [t]);
+  assert.equal(mPush.localNeedsPush, true);
+  const mt = Core.normalizeTask(makeTask({ dueTime: '9:30', dueAt: '2026-12-31T09:30:00+08:00' }));
+  assert.equal(mt.dueTime, '09:30');
+  assert.equal(mt.dueAt, '2026-12-31T09:30:00+08:00');
+});

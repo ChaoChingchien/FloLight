@@ -261,7 +261,43 @@ func normalizeTeamSnapshot(raw M) M {
 		}
 		kept = append(kept, d)
 	}
-	return M{"app": "floatdo-team", "version": 1, "updatedAt": numf(raw["updatedAt"]), "dispatches": kept}
+	res := cloneM(raw)
+	if res == nil {
+		res = M{}
+	}
+	sv := numf(raw["schemaVersion"])
+	if sv < float64(snapshotSchemaVersion) {
+		sv = float64(snapshotSchemaVersion)
+	}
+	res["app"] = "floatdo-team"
+	res["version"] = float64(1)
+	res["schemaVersion"] = sv
+	res["updatedAt"] = numf(raw["updatedAt"])
+	res["dispatches"] = kept
+	return res
+}
+
+var knownTeamSnapshotKeys = map[string]bool{
+	"app": true, "version": true, "schemaVersion": true, "updatedAt": true, "dispatches": true,
+}
+
+// withTeamSnapshotExtras 保留远端团队快照里的未知顶层字段与更高 schemaVersion。
+func withTeamSnapshotExtras(snap, extra M) M {
+	if snap == nil || extra == nil {
+		return snap
+	}
+	for k, v := range extra {
+		if knownTeamSnapshotKeys[k] {
+			continue
+		}
+		if _, exists := snap[k]; !exists {
+			snap[k] = cloneAny(v)
+		}
+	}
+	if ev := numf(extra["schemaVersion"]); ev > numf(snap["schemaVersion"]) {
+		snap["schemaVersion"] = ev
+	}
+	return snap
 }
 
 func buildTeamSnapshot(dispatches []M, now int64) M {
@@ -285,7 +321,7 @@ func buildTeamSnapshot(dispatches []M, now int64) M {
 		}
 		kept = append(kept, d)
 	}
-	return M{"app": "floatdo-team", "version": 1, "updatedAt": float64(now), "dispatches": kept}
+	return M{"app": "floatdo-team", "version": float64(1), "schemaVersion": float64(snapshotSchemaVersion), "updatedAt": float64(now), "dispatches": kept}
 }
 
 func (a *Backend) teamDispatchListLocked() []M {
@@ -415,7 +451,7 @@ func (a *Backend) handleTeamSync() (string, error) {
 			a.replaceDispatches(merged)
 		}
 		if needsPush {
-			snap := buildTeamSnapshot(merged, nowMs())
+			snap := withTeamSnapshotExtras(buildTeamSnapshot(merged, nowMs()), snapRemote)
 			if err := p.push(snap); err != nil {
 				return fail(err)
 			}

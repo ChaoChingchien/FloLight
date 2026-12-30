@@ -137,7 +137,10 @@ func (a *Backend) handleSyncNow() (string, error) {
 	needsPush := pushT || pushN || pushP
 	pushed := false
 
+	// 先在锁内合并本地状态并构造待上传快照；网络上传必须发生在释放 store.mu 之后，
+	// 否则同步慢时会阻塞界面上的任务读写、状态渲染。
 	a.store.mu.Lock()
+	var snap M
 	if remote != nil {
 		if tookT {
 			a.store.tasks = mt
@@ -150,35 +153,28 @@ func (a *Backend) handleSyncNow() (string, error) {
 		}
 		if tookRemote {
 			a.store.meta["localUpdatedAt"] = float64(nowMs())
+			a.store.saveDataLocked()
 		}
 		if needsPush {
-			snap := buildSnapshot(mt, nowMs(), mn, mp)
-			err = p.Push(snap)
-			if err != nil {
-				a.store.mu.Unlock()
-				return fail(err)
-			}
-			pushed = true
-			a.store.tasks = toMList(snap["tasks"])
-			a.store.notes = toMList(snap["notes"])
-			a.store.projects = toMList(snap["projects"])
+			snap = withSnapshotExtras(buildSnapshot(mt, nowMs(), mn, mp), remote)
 		}
 	} else if len(localTasks) > 0 || len(localNotes) > 0 || len(localProjects) > 0 {
-		snap := buildSnapshot(localTasks, nowMs(), localNotes, localProjects)
-		err = p.Push(snap)
-		if err != nil {
-			a.store.mu.Unlock()
+		snap = buildSnapshot(localTasks, nowMs(), localNotes, localProjects)
+	}
+	a.store.mu.Unlock()
+
+	if snap != nil {
+		if err := p.Push(snap); err != nil {
 			return fail(err)
 		}
 		pushed = true
+		a.store.mu.Lock()
 		a.store.tasks = toMList(snap["tasks"])
 		a.store.notes = toMList(snap["notes"])
 		a.store.projects = toMList(snap["projects"])
-	}
-	if tookRemote || pushed {
 		a.store.saveDataLocked()
+		a.store.mu.Unlock()
 	}
-	a.store.mu.Unlock()
 
 	a.mu.Lock()
 	a.syncStatus = "ok"

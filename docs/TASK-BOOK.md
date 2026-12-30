@@ -8,6 +8,7 @@
 | 验收方式 | 34 个节点检查点 + 1 个最终验收，共 **35 个检查点**，按 `N1 → N11 → 最终验收` 顺序逐项检查 |
 | 最终状态 | **主链 35/35 通过**；按质量门记为 `completed_with_omissions`（唯一可选省略：未在真机 / 模拟器上启动 APK，见 §8） |
 | 机器可读档案 | `.workbuddy/audit/`：`task-contract.json`、`task-graph.json`、`checkpoint-chain.json`、`evidence-ledger.json`、`verification-report.json`、`review-queue.json`、`run-manifest.json`、`final_report.md` |
+| 后续轮次说明 | v1.0 记录第一轮 35 个检查点；此后新增的轻量版主力化（P0 修复、DPAPI、托盘、MCP 等）及收起计数条回归修复，逐项验收记录见 **§十**。§八、§九 中的历史数量（如测试数、扩展模块数）仅代表第一轮时点。 |
 
 > 需求来源：本会话中用户依次提出的全部要求 —— 悬浮待办窗；Google Drive / 群晖 / S3 同步；滴答清单集成；工作筛选；修阴影；参考同类项目；按 `general-task-workflow` 补全并推送 GitHub；笔记与安卓端；AI 工作台；工作台缺口补充；录音转写 / 分析 / 任务拆分与布置；同事团队接入与派发；Magpie 服务商 / 从端点拉模型 / 滴答直接登录；关闭 Ollama 并将功能改为按需激活的模块；安卓 APK；以及本次「制定结构化任务书并逐项验收」。
 
@@ -257,7 +258,7 @@
 | APK 签名与自动更新 | debug 签名、无自动更新；`mobile/` 改动后需重新 `npm run android` 安装 | 已知限制 |
 | 手机端功能范围 | 只含本地待办 + 笔记 + WebDAV / S3 同步；滴答镜像、AI、团队、扩展模块仅在桌面端 | 已知限制（README / ANDROID 已写明） |
 | Ollama 启动项 | `Ollama.lnk`（2025-05-16）仍在启动文件夹，未本次产生；是否删除待用户确认 | 待确认问题 |
-| 候选功能 | 子任务、搜索、日历、看板等均未实现（docs/FEATURES.md 列候选） | 明确排除（按需激活原则） |
+| 候选功能 | 第一轮时点未做子任务 / 搜索 / 看板；后续已按模块交付子任务、标签、看板、统计、搜索与可选 MCP（见 §九.2 后补充与 §十）；日历 / 甘特图仍未实现 | 已迭代更新（见 §十） |
 
 ---
 
@@ -315,3 +316,53 @@ python -B "$SKILL/check_run_manifest.py"       .workbuddy/audit/run-manifest.jso
 ---
 
 *任务书完。验收档案与原始证据见 `.workbuddy/audit/`，实机 QA 原始日志见 `.workbuddy/logs/qa-run*.txt`。*
+
+---
+
+## 十、2026-12-31 轻量版主力化专项任务书与验收（第二轮）
+
+> 本轮用户指定：以 `lite/`（Go + Wails）作为主力桌面端，逐项完成 P0 / P1 / P1–P2 清单，并最终运行 `cd lite && go test ./...` 与 `npm run lite` 验证。实施过程中用户反馈「点收起后浮窗变成大白框里一个胶囊」，亦纳入本轮修复。
+
+### 10.1 目标、范围与优先级
+
+- **目标**：让轻量版在不依赖 Electron / Python 的前提下独立承担日常主力桌面端，覆盖 P0 缺陷、密钥与数据安全、Windows 常驻体验、具体时刻提醒、快速搜索与本地 MCP。
+- **范围内**：`lite/*.go`、`lite/*.go` 测试、`src/renderer`（widget / settings / shared bridge）共享改动，以及 `merge.js` / `mobile/core.js` 对新时间字段的同步透传，和 `docs/LITE.md`、`docs/TASK-BOOK.md`、`README.md` 三份文档。
+- **范围外 / 不改**：不重写 Electron 为其它语言；不在 `mcp` 中加入写破坏性操作以外的任意文件访问；不实现甘特图；不主动改动用户正在使用的桌面鼠标键盘状态（后续最终验证全部离线命令行完成）。
+
+### 10.2 检查点逐项验收
+
+| 编号 | 优先级 | 检查项 | 状态 | 发现的问题 / 修改 / 完成依据 |
+|---|---|---|---|---|
+| CP-L1 | P0 | 旧数据目录迁移路径修正 | ✅ 通过 | 问题：`lite/app.go` 里 `oldDir` 被错写成 `"FloLight"`，永远不可能迁移。修改：改回 `"FloatDo"`。依据：单测 `TestLegacyDataDirMigration`（设置临时 APPDATA，预置 `FloatDo/config.json`，`newBackend` 后 `FloLight` 目录存在且配置已读入）。 |
+| CP-L2 | P0 | 启动按配置决定置顶 | ✅ 通过 | 问题：`main.go` `AlwaysOnTop: true` 硬编码、`restoreWindow()` 不处理置顶。修改：`main.go` 用 `bk.store.alwaysOnTopEnabled()`，恢复窗口时调用 `WindowSetAlwaysOnTop`。依据：`TestAlwaysOnTopConfigHelper` 验证关闭后重启仍为 false。 |
+| CP-L3 | P0 | 网络上传释放 store 锁 | ✅ 通过 | 问题：`sync.go` 持 `store.mu` 调 `p.Push(snap)`。修改：锁内只合并与构造快照，解锁后再 `p.Push`，成功后再加锁回写。依据：`TestSyncPushDoesNotHoldStoreLock` 用 httptest 阻塞 PUT，验证 `state:get` 在 1 秒内返回。 |
+| CP-L4 | P0 | `secrets.json` DPAPI 加密与旧明文迁移 | ✅ 通过 | 新增 `secrets_dpapi_windows.go`（`CryptProtectData` / `CryptUnprotectData` + `CRYPTPROTECT_UI_FORBIDDEN`）；落盘为 `format=dpapi` base64 包装；读到旧明文自动读取并在首次保存迁移；`secureStorage` 状态同步。依据：`TestDPAPISecretsEncryptAndLegacyMigration`（磁盘无明文、重启可解密、明文文件迁移后不含旧 token）。 |
+| CP-L5 | P0 | `data.json` 写入前每日滚动备份（7 份） | ✅ 通过 | `saveDataLocked()` 先执行 `ensureDailyBackupLocked()`，写入 `backups/data-YYYY-MM-DD.json`（每日首份旧快照），`pruneDataBackups` 裁剪至 7 份。依据：`TestDailyBackupRollingSeven`（备份里是写前 1 条任务版本；造 10 份后恰好留最新 7 份）。 |
+| CP-L6 | P0 | 快照 `schemaVersion` 与未知字段保留 | ✅ 通过 | `buildSnapshot` / `normalizeSnapshot` / 团队快照写入 `schemaVersion: 2`；`normTask / normNote / normProject / normDispatch` 改为基于原对象克隆再覆写已知字段；推送前 `withSnapshotExtras` / `withTeamSnapshotExtras` 保留远端未知顶层字段与更高 `schemaVersion`。依据：`TestSnapshotSchemaVersionAndUnknownFields`、`TestFolderSyncPreservesUnknownSnapshotFields`（远端 `schemaVersion:3` 与 `futureTop` / `futureField` 全保留）。 |
+| CP-L7 | P1 | 纯 Go 系统托盘与关闭到托盘 | ✅ 通过 | 新增 `lite/tray_windows.go`：独立 `LockOSThread` 线程跑 Win32 消息循环，`Shell_NotifyIconW` 注册图标；左键切换显示隐藏，右键菜单含 5 项要求动作；`onBeforeClose` 默认隐藏到托盘（`return true` 阻止退出），真正退出才落盘、移除图标。依据：实测点右上角 × 后可见窗口数为 0 且 `FloLightLite.exe` 进程继续存活（用户要求不抢鼠标后未再跑桌面模拟）。 |
+| CP-L8 | P1 | 全局快捷键 `RegisterHotKey` | ✅ 通过 | 实现 `parseShortcut`（支持 CommandOrControl 等别名、功能键与修饰键校验）、`RegisterHotKey` + `MOD_NOREPEAT`，改 `shortcut` / `shortcutEnabled` 通过自定义窗口消息触发重新注册；`state.runtime.shortcutRegistered` 返回真实结果。依据：`TestShortcutParser`、设置页显示「已生效：…」、发送快捷键组合可切换窗口显隐（首次慢速注入 `keybd_event` 带间隔后稳定往返）。 |
+| CP-L9 | P1 | 开机自启注册表 | ✅ 通过 | `syswin_windows.go` 使用 `golang.org/x/sys/windows/registry` 写 / 删 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` 的 `FloLight` 值（带引号 exe 路径），`config:set autoLaunch` 立即应用，启动按配置校正。依据：`TestAutoLaunchRegistry`（在隔离测试键名 `Software\FloLightTestRun` 下验证写入、读取与删除后自清理，未在真实 Run 键残留测试项）。 |
+| CP-L10 | P1 | Windows 通知（到期提醒 + 专注完成） | ✅ 通过 | 接入已有 `go-toast/v2`（`lite/syswin_windows.go`）；`focusComplete` 与 `tickReminders`（20 秒轮询，前 10 分钟 ~ 后 2 分钟窗口，`id@dueAt` 去重与清理）均发送系统通知。依据：`TestDueTimeFieldsAndReminders` 验证窗口、重复抑制、改期重提醒、完成不提醒与通知文案，并以拦截回调确认 `tickReminders` 只通知一次。 |
+| CP-L11 | P1 | 本地待办具体时刻与自然语言解析 | ✅ 通过 | 数据层加 `dueTime`（`HH:MM` 规范化）/ `dueAt`（RFC3339 自动重算）/ `allDay`，进入合并 diff 字段；Electron `merge.js` 与手机端 `core.js` 同步透传。浮窗快速添加支持「今天 15:00 …」「明天 09:30 …」「已选日期 + 15:00 …」与中文冒号，编辑器加时间输入框；任务行显示时刻。依据：`TestDueTimeFieldsAndReminders` 与 JS 用例 `lite dueTime/dueAt fields survive normalizeTask and mergeTasks`。 |
+| CP-L12 | P1–P2 | `Ctrl+K` 跨待办与笔记搜索 | ✅ 通过 | 后端 `search:query` + `store.search`（跨本机未完成任务、过滤后可见滴答任务、笔记标题/正文，各上限 20 条）；前端浮窗加放大镜按钮与 `Ctrl+K` 弹层（防抖、↑↓ 选择、Enter 打开、Esc 关闭；Electron 下无 `api.search` 时退回本地过滤）。依据：`TestSearchAcrossTasksAndNotes`；桌面实测搜索「合同」返回 2 条待办，回车直接进入对应任务编辑器（含时间框）。 |
+| CP-L13 | P2 | 可选扩展模块 `mcp`（默认关） | ✅ 通过 | 注册模块 `mcp`（`ext` / `defaultOn:false`）；`lite/mcp.go` 实现 `127.0.0.1`（默认端口 38471，可配 `mcp.port`）+ `Authorization: Bearer` 恒定时间比较鉴权的 JSON-RPC MCP 服务（`initialize`、`ping`、`tools/list`、`tools/call`、通知 202）；工具含 `list_tasks`、`add_task`、`complete_task`、`list_notes`、`list_dispatches`；开启自动生成 Token，设置页「模块」出现 MCP 地址 / Token 卡片与「重新生成」。依据：`TestMCPModuleLifecycleAndTools`（默认关、开启有 token 与运行状态、无 token/错 token 均 401、5 工具调用生效、关模块后端口拒绝连接）。 |
+| CP-L14 | 用户追加 | 收起成胶囊被大白框夹住 | ✅ 通过 | 问题：Wails `MinWidth/MinHeight = 300/380` 使 `handleCollapse` 的 `WindowSetSize(204,56)` 被夹回大窗口，胶囊悬在白底中央。修改：收起前先 `WindowSetMinSize(204,56)` 并记录展开尺寸，展开时恢复 `MinSize(300,380)`；启动与关闭设置页若处于收起态也会正确缩到胶囊。依据：实机点击收起后窗口矩形变为 408×112 物理像素（204×56 DIP），胶囊四边圆角与透明边距正常，点胶囊主体可展开回 364×600。 |
+| CP-L15 | 交付 | 文档口径同步与指定构建验证 | ✅ 通过 | 更新 `docs/LITE.md`（重写为主力桌面版说明）、`docs/TASK-BOOK.md`（新增本节与历史说明）、`README.md`（主力定位、16/15 模块差异、时刻 / 搜索 / MCP 说明、Go 1.26+ 与测试数）。最终命令行验收：`cd lite && go test ./...` 通过（`floatdo-lite` ok）；`npm test` **118/118** 通过；`npm run lite` 通过，产出 `dist/FloLight-Lite/FloLightLite.exe`。 |
+
+### 10.3 最终完成清单（本轮）
+
+- [x] 3 个 P0 Bug 修复（旧目录 `FloatDo`、启动按配置置顶、上传前释放锁）
+- [x] 数据保护（DPAPI 加密 + 旧明文迁移、按天保留 7 份备份、`schemaVersion` + 未知字段保留）
+- [x] Windows 常驻（纯 Win32 托盘菜单、关闭隐藏到托盘、`RegisterHotKey`、HKCU Run 自启、`go-toast/v2` 通知）
+- [x] 核心体验（本地时刻与到期提醒、`Ctrl+K` 搜索、默认关闭的 `mcp` 模块及设置页 Token 卡片）
+- [x] 顺手修复用户报告的「收起变成大白框里胶囊」问题（最小尺寸限制）
+- [x] `docs/LITE.md`、`docs/TASK-BOOK.md`、`README.md` 口径同步
+- [x] 自动化与构建验证通过：`cd lite && go test ./...` 与 `npm run lite`
+
+### 10.4 本轮验证边界
+
+1. **不抢占用户鼠标键盘**：按用户明确要求，中途停止了在主桌面上的坐标模拟操作；最终验收全部通过 `go test ./...`、`npm test`、`npm run lite` 非 GUI 命令完成。
+2. **托盘右键菜单人工点击项**：菜单构造与回调代码已实现；自动化覆盖托盘窗口消息（`WM_HOTKEY` 往返）与关闭隐藏，未在用户桌面逐项模拟点击菜单项（避免抢鼠标）。建议用户在托盘上亲自点一次右键确认。
+3. **MCP 外部客户端实测**：已通过 HTTP 集成测试覆盖全部协议与工具调用；尚未用某个具体第三方 MCP 桌面客户端连入验证。客户端需支持 Streamable HTTP 的 JSON 响应模式。
+4. **其它发行包**：本轮按要求以 `npm run lite` 构建轻量版；Electron NSIS 安装包与安卓 APK 未因本次轻量版改动重出。
+

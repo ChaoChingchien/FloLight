@@ -2,6 +2,7 @@ package main
 
 import (
 	"crypto/rand"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -177,6 +178,7 @@ var modules = []Module{
 	{"tags", "标签", "ext", nil, false, "给本地待办打 #标签：快速添加时直接写 #工作 #P1 会自动识别，编辑任务时可增删标签，上方出现标签筛选。关掉后：标签数据保留、不显示。"},
 	{"insights", "统计复盘", "ext", nil, false, "浮窗新增「统计」视图：近 7 天完成趋势、当前未完成 / 逾期 / 今日完成数量，以及各项目的进度。"},
 	{"carry", "逾期顺延", "ext", nil, false, "逾期的本机待办行上出现「今天 / 明天」快捷按钮，一键把日期挪到今天或明天，不用打开编辑器。"},
+	{"mcp", "本地 MCP 服务", "ext", nil, false, "在本机 127.0.0.1 上开启 MCP（Model Context Protocol）接口，仅接受 Bearer Token 鉴权，让支持 MCP 的 AI 客户端读取 / 新增待办、读取笔记、查看团队派发。关掉后：服务立即停止、端口释放。"},
 }
 
 func moduleDefaultOn(id string) bool {
@@ -278,6 +280,7 @@ func defaultConfig() M {
 			"model": "gpt-4o-mini", "transcribeModel": "whisper-1",
 		},
 		"team": M{"enabled": false, "myName": "", "path": "", "intervalMin": 5.0},
+		"mcp":  M{"port": 38471.0, "token": ""},
 		"modules": mods,
 		"sync": M{
 			"provider": "off", "intervalMin": 5.0,
@@ -319,6 +322,7 @@ var allowedConfigPrefixes = []string{
 	"widget", "filter", "dida.region", "dida.clientId", "dida.redirectUri", "dida.autoRefreshMin",
 	"dida.authMode", "ai.provider", "ai.baseUrl", "ai.model", "ai.transcribeModel",
 	"team.enabled", "team.myName", "team.path", "team.intervalMin", "modules",
+	"mcp.port", "mcp.token",
 	"sync.provider", "sync.intervalMin", "sync.folder", "sync.webdav", "sync.s3", "sync.gdrive",
 }
 
@@ -465,11 +469,29 @@ func (s *Store) load() {
 		}
 	}
 	s.secrets = M{}
+	s.secure = dpapiAvailable()
+	legacyPlain := false
 	if raw, err := os.ReadFile(s.secretsFile); err == nil {
 		var loaded M
 		if json.Unmarshal(raw, &loaded) == nil {
-			s.secrets = loaded
+			if str(loaded["format"]) == "dpapi" {
+				if data, derr := base64.StdEncoding.DecodeString(str(loaded["data"])); derr == nil {
+					if plain, uerr := dpapiUnprotect(data); uerr == nil {
+						var dec M
+						if json.Unmarshal(plain, &dec) == nil {
+							s.secrets = dec
+						}
+					}
+				}
+			} else if len(loaded) > 0 {
+				// 旧版明文 secrets.json：直接读取；下一次保存时自动迁移为 DPAPI 加密格式。
+				s.secrets = loaded
+				legacyPlain = true
+			}
 		}
+	}
+	if legacyPlain && dpapiAvailable() {
+		s.saveSecretsLocked()
 	}
 }
 
@@ -490,6 +512,7 @@ func (s *Store) saveConfigLocked() {
 }
 
 func (s *Store) saveDataLocked() {
+	s.ensureDailyBackupLocked()
 	out := M{
 		"version": 1, "tasks": s.tasks, "notes": s.notes, "projects": s.projects,
 		"habits": s.habits, "team": s.team, "dida": s.dida, "meta": s.meta,
@@ -498,9 +521,66 @@ func (s *Store) saveDataLocked() {
 	_ = s.writeAtomic(s.dataFile, b)
 }
 
+// ensureDailyBackupLocked 在写入 data.json 之前，按天在 backups/ 保留最近 7 份快照。
+// 同一天只保留当天第一次写入前的那份（当天结束时若需要可手动导出备份）。
+func (s *Store) ensureDailyBackupLocked() {
+	if _, err := os.Stat(s.dataFile); err != nil {
+		return // 还没有数据文件，无需备份
+	}
+	dir := filepath.Join(s.dir, "backups")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return
+	}
+	target := filepath.Join(dir, "data-"+todayStr()+".json")
+	if _, err := os.Stat(target); os.IsNotExist(err) {
+		if raw, rerr := os.ReadFile(s.dataFile); rerr == nil {
+			_ = os.WriteFile(target, raw, 0o600)
+		}
+	}
+	pruneDataBackups(dir, 7)
+}
+
+// pruneDataBackups 只保留 backups/ 里按文件名排序最新的 keep 份 data-YYYY-MM-DD.json。
+func pruneDataBackups(dir string, keep int) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+	names := []string{}
+	for _, e := range entries {
+		n := e.Name()
+		if e.IsDir() || !strings.HasPrefix(n, "data-") || !strings.HasSuffix(n, ".json") {
+			continue
+		}
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	if len(names) <= keep {
+		return
+	}
+	for _, n := range names[:len(names)-keep] {
+		_ = os.Remove(filepath.Join(dir, n))
+	}
+}
+
 func (s *Store) saveSecretsLocked() {
-	b, _ := json.Marshal(s.secrets)
-	_ = s.writeAtomic(s.secretsFile, b)
+	plain, _ := json.Marshal(s.secrets)
+	if dpapiAvailable() {
+		if enc, err := dpapiProtect(plain); err == nil {
+			wrap := M{
+				"format": "dpapi", "v": float64(1),
+				"data": base64.StdEncoding.EncodeToString(enc),
+			}
+			b, _ := json.Marshal(wrap)
+			if s.writeAtomic(s.secretsFile, b) == nil {
+				s.secure = true
+				return
+			}
+		}
+	}
+	// DPAPI 不可用或加密失败时退回旧明文格式（设置页「数据」会显示安全提示）。
+	s.secure = false
+	_ = s.writeAtomic(s.secretsFile, plain)
 }
 
 func (s *Store) flush() {
@@ -600,6 +680,33 @@ func normChecklist(raw any) []any {
 	return out
 }
 
+var dueTimeRe = regexp.MustCompile(`^([01]?\d|2[0-3]):([0-5]\d)$`)
+
+// normDueTime 把 "9:30" / "09:30" 规整成 "09:30"；无效返回 ""。
+func normDueTime(v string) string {
+	m := dueTimeRe.FindStringSubmatch(strings.TrimSpace(v))
+	if m == nil {
+		return ""
+	}
+	h := 0
+	for _, c := range m[1] {
+		h = h*10 + int(c-'0')
+	}
+	return fmt.Sprintf("%02d:%s", h, m[2])
+}
+
+// computeDueAt 根据日期 + 时刻（本地时区）生成 RFC3339 时间字符串。
+func computeDueAt(due, dueTime string) string {
+	if !isDateStr(due) || dueTime == "" {
+		return ""
+	}
+	t, err := time.ParseInLocation("2006-01-02 15:04", due+" "+dueTime, time.Local)
+	if err != nil {
+		return ""
+	}
+	return t.Format(time.RFC3339)
+}
+
 func normTask(raw M) M {
 	if raw == nil {
 		return nil
@@ -627,6 +734,11 @@ func normTask(raw M) M {
 	if d := str(raw["due"]); isDateStr(d) {
 		due = d
 	}
+	dueTime := normDueTime(str(raw["dueTime"]))
+	dueAtStr := ""
+	if due != "" && dueTime != "" {
+		dueAtStr = computeDueAt(due, dueTime)
+	}
 	assignee := strings.TrimSpace(str(raw["assignee"]))
 	if len([]rune(assignee)) > 40 {
 		assignee = string([]rune(assignee)[:40])
@@ -651,6 +763,14 @@ func normTask(raw M) M {
 	if due != "" {
 		dueAny = due
 	}
+	var dueTimeAny any
+	if dueTime != "" {
+		dueTimeAny = dueTime
+	}
+	var dueAtAny any
+	if dueAtStr != "" {
+		dueAtAny = dueAtStr
+	}
 	var doneAt any
 	if raw["doneAt"] != nil {
 		doneAt = numf(raw["doneAt"])
@@ -663,13 +783,32 @@ func normTask(raw M) M {
 	if repeat != "" {
 		repeatAny = repeat
 	}
-	return M{
-		"id": id, "title": title, "notes": notes, "done": truthy(raw["done"]), "doneAt": doneAt,
-		"due": dueAny, "priority": float64(priority), "assignee": assignee, "repeat": repeatAny,
-		"projectId": projectID, "status": status, "tags": normTags(raw["tags"]), "checklist": normChecklist(raw["checklist"]),
-		"createdAt": numf(raw["createdAt"]), "updatedAt": numf(raw["updatedAt"]),
-		"deleted": deleted, "deletedAt": deletedAt, "order": numf(raw["order"]),
+	// 保留未知字段（高版本客户端写入的新字段），避免本端合并 / 推送时互相抹除。
+	out := cloneM(raw)
+	if out == nil {
+		out = M{}
 	}
+	out["id"] = id
+	out["title"] = title
+	out["notes"] = notes
+	out["done"] = truthy(raw["done"])
+	out["doneAt"] = doneAt
+	out["due"] = dueAny
+	out["dueTime"] = dueTimeAny
+	out["dueAt"] = dueAtAny
+	out["priority"] = float64(priority)
+	out["assignee"] = assignee
+	out["repeat"] = repeatAny
+	out["projectId"] = projectID
+	out["status"] = status
+	out["tags"] = normTags(raw["tags"])
+	out["checklist"] = normChecklist(raw["checklist"])
+	out["createdAt"] = numf(raw["createdAt"])
+	out["updatedAt"] = numf(raw["updatedAt"])
+	out["deleted"] = deleted
+	out["deletedAt"] = deletedAt
+	out["order"] = numf(raw["order"])
+	return out
 }
 
 func normNote(raw M) M {
@@ -696,11 +835,19 @@ func normNote(raw M) M {
 	if raw["deletedAt"] != nil {
 		deletedAt = numf(raw["deletedAt"])
 	}
-	return M{
-		"id": id, "title": title, "body": body, "pinned": truthy(raw["pinned"]),
-		"createdAt": numf(raw["createdAt"]), "updatedAt": numf(raw["updatedAt"]),
-		"deleted": deleted, "deletedAt": deletedAt,
+	out := cloneM(raw)
+	if out == nil {
+		out = M{}
 	}
+	out["id"] = id
+	out["title"] = title
+	out["body"] = body
+	out["pinned"] = truthy(raw["pinned"])
+	out["createdAt"] = numf(raw["createdAt"])
+	out["updatedAt"] = numf(raw["updatedAt"])
+	out["deleted"] = deleted
+	out["deletedAt"] = deletedAt
+	return out
 }
 
 func normProject(raw M) M {
@@ -723,11 +870,19 @@ func normProject(raw M) M {
 	if raw["deletedAt"] != nil {
 		deletedAt = numf(raw["deletedAt"])
 	}
-	return M{
-		"id": id, "name": name, "color": cleanProjectColor(str(raw["color"])),
-		"createdAt": numf(raw["createdAt"]), "updatedAt": numf(raw["updatedAt"]),
-		"deleted": deleted, "deletedAt": deletedAt, "order": numf(raw["order"]),
+	out := cloneM(raw)
+	if out == nil {
+		out = M{}
 	}
+	out["id"] = id
+	out["name"] = name
+	out["color"] = cleanProjectColor(str(raw["color"]))
+	out["createdAt"] = numf(raw["createdAt"])
+	out["updatedAt"] = numf(raw["updatedAt"])
+	out["deleted"] = deleted
+	out["deletedAt"] = deletedAt
+	out["order"] = numf(raw["order"])
+	return out
 }
 
 func normHabit(raw M) M {
@@ -764,12 +919,24 @@ func normDispatch(raw M) M {
 	if raw["doneAt"] != nil {
 		doneAt = numf(raw["doneAt"])
 	}
-	return M{
-		"id": id, "title": title, "notes": str(raw["notes"]), "assignee": str(raw["assignee"]), "from": str(raw["from"]),
-		"due": dueAny, "priority": float64(intOf(raw["priority"])), "status": status,
-		"createdAt": numf(raw["createdAt"]), "updatedAt": numf(raw["updatedAt"]), "doneAt": doneAt,
-		"deleted": truthy(raw["deleted"]), "deletedAt": raw["deletedAt"],
+	out := cloneM(raw)
+	if out == nil {
+		out = M{}
 	}
+	out["id"] = id
+	out["title"] = title
+	out["notes"] = str(raw["notes"])
+	out["assignee"] = str(raw["assignee"])
+	out["from"] = str(raw["from"])
+	out["due"] = dueAny
+	out["priority"] = float64(intOf(raw["priority"]))
+	out["status"] = status
+	out["createdAt"] = numf(raw["createdAt"])
+	out["updatedAt"] = numf(raw["updatedAt"])
+	out["doneAt"] = doneAt
+	out["deleted"] = truthy(raw["deleted"])
+	out["deletedAt"] = raw["deletedAt"]
+	return out
 }
 
 // ---------- merge (LWW, same semantics as JS) ----------
@@ -840,7 +1007,7 @@ func jsonEqual(a, b any) bool {
 }
 
 var taskMergeFields = []string{
-	"deleted", "done", "title", "due", "priority", "assignee", "repeat", "projectId", "status", "tags", "checklist",
+	"deleted", "done", "title", "due", "dueTime", "dueAt", "priority", "assignee", "repeat", "projectId", "status", "tags", "checklist",
 }
 
 func mergeTasks(local, remote []M) ([]M, bool, bool) {
@@ -873,6 +1040,35 @@ func pruneTombstones(list []M, now int64, days int) []M {
 	return out
 }
 
+// snapshotSchemaVersion 当前轻量版写出的快照结构版本。
+// schemaVersion=2：任务包含 dueTime/dueAt、tags/checklist 等字段，且合并时会保留未知字段。
+const snapshotSchemaVersion = 2
+
+var knownSnapshotKeys = map[string]bool{
+	"app": true, "version": true, "schemaVersion": true, "updatedAt": true,
+	"tasks": true, "notes": true, "projects": true,
+}
+
+// withSnapshotExtras 在推送前把远端快照里的未知顶层字段（以及更高的 schemaVersion）带到本地构造的快照上，
+// 避免不同版本的客户端互相抹除新字段。
+func withSnapshotExtras(snap, extra M) M {
+	if snap == nil || extra == nil {
+		return snap
+	}
+	for k, v := range extra {
+		if knownSnapshotKeys[k] {
+			continue
+		}
+		if _, exists := snap[k]; !exists {
+			snap[k] = cloneAny(v)
+		}
+	}
+	if ev := numf(extra["schemaVersion"]); ev > numf(snap["schemaVersion"]) {
+		snap["schemaVersion"] = ev
+	}
+	return snap
+}
+
 func buildSnapshot(tasks []M, now int64, notes []M, projects []M) M {
 	ct := make([]M, 0, len(tasks))
 	for _, t := range tasks {
@@ -893,7 +1089,8 @@ func buildSnapshot(tasks []M, now int64, notes []M, projects []M) M {
 		}
 	}
 	return M{
-		"app": "floatdo", "version": 1, "updatedAt": float64(now),
+		"app": "floatdo", "version": float64(1), "schemaVersion": float64(snapshotSchemaVersion),
+		"updatedAt": float64(now),
 		"tasks": pruneTombstones(ct, now, 30), "notes": pruneTombstones(cn, now, 30), "projects": pruneTombstones(cp, now, 30),
 	}
 }
@@ -918,12 +1115,22 @@ func normalizeSnapshot(raw M) M {
 		}
 		return out
 	}
-	return M{
-		"app": "floatdo", "version": 1, "updatedAt": numf(raw["updatedAt"]),
-		"tasks":    uniq(toMList(raw["tasks"]), normTask),
-		"notes":    uniq(toMList(raw["notes"]), normNote),
-		"projects": uniq(toMList(raw["projects"]), normProject),
+	out := cloneM(raw)
+	if out == nil {
+		out = M{}
 	}
+	sv := numf(raw["schemaVersion"])
+	if sv < float64(snapshotSchemaVersion) {
+		sv = float64(snapshotSchemaVersion)
+	}
+	out["app"] = "floatdo"
+	out["version"] = float64(1)
+	out["schemaVersion"] = sv
+	out["updatedAt"] = numf(raw["updatedAt"])
+	out["tasks"] = uniq(toMList(raw["tasks"]), normTask)
+	out["notes"] = uniq(toMList(raw["notes"]), normNote)
+	out["projects"] = uniq(toMList(raw["projects"]), normProject)
+	return out
 }
 
 // ---------- local tasks / notes / projects / habits / dispatches ----------
@@ -950,9 +1157,18 @@ func (s *Store) addTask(payload M) (M, error) {
 	if d := str(payload["due"]); isDateStr(d) {
 		due = d
 	}
+	dueTime := normDueTime(str(payload["dueTime"]))
 	var dueAny any
 	if due != "" {
 		dueAny = due
+	}
+	var dueTimeAny any
+	if dueTime != "" {
+		dueTimeAny = dueTime
+	}
+	var dueAtAny any
+	if dueAt := computeDueAt(due, dueTime); dueAt != "" {
+		dueAtAny = dueAt
 	}
 	priority := intOf(payload["priority"])
 	if priority < 0 || priority > 3 {
@@ -980,6 +1196,7 @@ func (s *Store) addTask(payload M) (M, error) {
 	}
 	task := M{
 		"id": newID(), "title": title, "notes": notes, "done": false, "doneAt": nil, "due": dueAny,
+		"dueTime": dueTimeAny, "dueAt": dueAtAny, "allDay": dueTime == "" && due != "",
 		"priority": float64(priority), "assignee": cleanSpaces(str(payload["assignee"])), "repeat": repeatAny,
 		"projectId": projectID, "status": status, "tags": normTags(payload["tags"]), "checklist": normChecklist(payload["checklist"]),
 		"createdAt": now, "updatedAt": now, "deleted": false, "deletedAt": nil, "order": float64(len(s.tasks) + 1),
@@ -1034,6 +1251,29 @@ func (s *Store) updateTask(id string, patch M) error {
 			t["due"] = d
 		} else {
 			t["due"] = nil
+		}
+	}
+	if _, ok := patch["dueTime"]; ok {
+		dt := normDueTime(str(patch["dueTime"]))
+		if dt != "" {
+			t["dueTime"] = dt
+		} else {
+			t["dueTime"] = nil
+		}
+	}
+	if _, dueChanged := patch["due"]; dueChanged || func() bool { _, ok := patch["dueTime"]; return ok }() {
+		dueStr := str(t["due"])
+		dtStr := str(t["dueTime"])
+		if !isDateStr(dueStr) {
+			t["dueTime"] = nil
+			dtStr = ""
+		}
+		if dueAt := computeDueAt(dueStr, dtStr); dueAt != "" {
+			t["dueAt"] = dueAt
+			t["allDay"] = false
+		} else {
+			t["dueAt"] = nil
+			t["allDay"] = isDateStr(dueStr) && dtStr == ""
 		}
 	}
 	if _, ok := patch["priority"]; ok {

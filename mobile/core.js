@@ -28,6 +28,9 @@
       done: !!raw.done,
       doneAt: raw.doneAt == null ? null : num(raw.doneAt, null),
       due: isDateStr(raw.due) ? raw.due : null,
+      dueTime: typeof raw.dueTime === 'string' && /^([01]?\d|2[0-3]):[0-5]\d$/.test(raw.dueTime.trim()) ? ('0' + raw.dueTime.trim()).slice(-5) : null,
+      dueAt: typeof raw.dueAt === 'string' && !isNaN(Date.parse(raw.dueAt)) ? raw.dueAt : null,
+      allDay: !!raw.allDay,
       priority: [0, 1, 2, 3].indexOf(raw.priority) >= 0 ? raw.priority : 0,
       assignee: typeof raw.assignee === 'string' ? raw.assignee.trim().slice(0, 40) : '',
       repeat: ['daily', 'weekdays', 'weekly', 'monthly'].indexOf(raw.repeat) >= 0 ? raw.repeat : '',
@@ -169,7 +172,7 @@
   }
 
   function mergeTasks(localTasks, remoteTasks) {
-    var r = mergeByKey(localTasks, remoteTasks, normalizeTask, ['deleted', 'done', 'title', 'due', 'priority', 'assignee', 'repeat', 'projectId', 'status', 'tags', 'checklist']);
+    var r = mergeByKey(localTasks, remoteTasks, normalizeTask, ['deleted', 'done', 'title', 'due', 'dueTime', 'dueAt', 'priority', 'assignee', 'repeat', 'projectId', 'status', 'tags', 'checklist']);
     return { tasks: r.list, tookRemote: r.tookRemote, localNeedsPush: r.localNeedsPush };
   }
 

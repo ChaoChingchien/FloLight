@@ -52,6 +52,17 @@ type Backend struct {
 	cursorStartX, cursorStartY int
 	resizeStartW, resizeStartH int
 	hidden bool
+	quitting bool
+
+	/** 托盘窗口线程注册全局快捷键的结果，供设置页显示 */
+	hotkeyRegistered bool
+	/** 已提醒过的到期任务 key：taskId@dueAt */
+	reminded map[string]bool
+	tray     *trayManager
+	notifyFn func(title, body string)
+
+	mcpMu sync.Mutex
+	mcp   *mcpServer
 }
 
 var b *Backend
@@ -65,8 +76,8 @@ func newBackend() *Backend {
 			base = filepath.Join(home, "AppData", "Roaming")
 		}
 		dataDir = filepath.Join(base, "FloLight")
-		// 从旧品牌「浮光 FloLight」迁移数据（只复制一次，跳过 WebView2 缓存）
-		oldDir := filepath.Join(base, "FloLight")
+		// 从旧品牌「浮签 FloatDo」迁移数据（只复制一次，跳过 WebView2 缓存）
+		oldDir := filepath.Join(base, "FloatDo")
 		if _, statErr := os.Stat(dataDir); os.IsNotExist(statErr) {
 			if _, oldErr := os.Stat(oldDir); oldErr == nil {
 				copyDirFiltered(oldDir, dataDir, map[string]bool{"webview2": true, "session": true, "Cache": true})
@@ -83,13 +94,35 @@ func newBackend() *Backend {
 	return bk
 }
 
+// alwaysOnTopEnabled 读取配置里的始终置顶开关，缺省为 true。
+func (s *Store) alwaysOnTopEnabled() bool {
+	if v, ok := s.cfgGet("alwaysOnTop").(bool); ok {
+		return v
+	}
+	return true
+}
+
 func (a *Backend) startup(ctx context.Context) {
 	a.ctx = ctx
 	a.restoreWindow()
+	if truthy(a.store.cfgGet("widget.collapsed")) {
+		_, _ = a.handleCollapse(true)
+	}
+	a.startTray()
+	a.startMCPIfEnabled()
+	// 启动时按配置校正开机自启项（程序被移动过也能指向最新路径）
+	if truthy(a.store.cfgGet("autoLaunch")) {
+		_ = setAutoLaunch(true)
+	} else if autoLaunchRegistered() {
+		_ = setAutoLaunch(false)
+	}
 	go a.backgroundLoop()
+	go a.reminderLoop()
 }
 
 func (a *Backend) restoreWindow() {
+	// 启动时按 config.json 的 alwaysOnTop 决定是否置顶（不再硬编码）
+	runtime.WindowSetAlwaysOnTop(a.ctx, a.store.alwaysOnTopEnabled())
 	win, _ := a.store.cfgGet("window").(M)
 	if win == nil {
 		return
@@ -104,9 +137,95 @@ func (a *Backend) restoreWindow() {
 }
 
 func (a *Backend) onBeforeClose(ctx context.Context) bool {
-	// Lite build has no tray icon yet: closing quits the app cleanly instead of hiding it forever.
+	if a.isQuitting() {
+		a.store.flush()
+		return false
+	}
+	// 点关闭按钮只是隐藏到托盘，程序继续在后台同步 / 提醒；退出请用托盘菜单「退出浮光」或设置里的退出。
+	go func() {
+		time.Sleep(20 * time.Millisecond)
+		a.hideToTray()
+	}()
+	return true
+}
+
+func (a *Backend) onShutdown(ctx context.Context) {
+	a.stopMCP()
+	if a.tray != nil {
+		a.tray.removeIcon()
+	}
 	a.store.flush()
-	return false
+}
+
+func (a *Backend) isQuitting() bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.quitting
+}
+
+func (a *Backend) showWindow() {
+	if a.ctx == nil {
+		return
+	}
+	runtime.WindowShow(a.ctx)
+	runtime.WindowUnminimise(a.ctx)
+	runtime.WindowSetAlwaysOnTop(a.ctx, a.store.alwaysOnTopEnabled())
+	a.mu.Lock()
+	a.hidden = false
+	a.mu.Unlock()
+}
+
+func (a *Backend) hideToTray() {
+	if a.ctx == nil {
+		return
+	}
+	runtime.WindowHide(a.ctx)
+	a.mu.Lock()
+	a.hidden = true
+	a.mu.Unlock()
+}
+
+func (a *Backend) toggleWindow() {
+	a.mu.Lock()
+	h := a.hidden
+	a.mu.Unlock()
+	if h {
+		a.showWindow()
+	} else {
+		a.hideToTray()
+	}
+}
+
+func (a *Backend) openSettingsFromUI(tab string) {
+	if a.ctx == nil {
+		return
+	}
+	if tab == "" {
+		tab = "general"
+	}
+	runtime.WindowExecJS(a.ctx, "window.floatdo && window.floatdo.openSettings('"+tab+"')")
+}
+
+func (a *Backend) notify(title, body string) {
+	if a.notifyFn != nil {
+		a.notifyFn(title, body)
+		return
+	}
+	go systemNotify(title, body)
+}
+
+func (a *Backend) quitApp() {
+	a.mu.Lock()
+	a.quitting = true
+	a.mu.Unlock()
+	a.stopMCP()
+	if a.tray != nil {
+		a.tray.removeIcon()
+	}
+	a.store.flush()
+	if a.ctx != nil {
+		runtime.Quit(a.ctx)
+	}
 }
 
 // ---------- helpers ----------
@@ -328,8 +447,7 @@ func (a *Backend) dispatch(channel string, args []json.RawMessage) (string, erro
 	case "widget:collapse":
 		return a.handleCollapse(argBool(args, 0))
 	case "widget:hide":
-		// Lite build has no tray icon: minimize to the taskbar instead of hiding the window forever.
-		runtime.WindowMinimise(a.ctx)
+		a.hideToTray()
 		return okJSON(), nil
 	case "widget:setTab":
 		tab := argStr(args, 0)
@@ -384,10 +502,15 @@ func (a *Backend) dispatch(channel string, args []json.RawMessage) (string, erro
 	case "app:quit":
 		go func() {
 			time.Sleep(120 * time.Millisecond)
-			a.store.flush()
-			runtime.Quit(a.ctx)
+			a.quitApp()
 		}()
 		return okJSON(), nil
+	case "search:query":
+		return okJSON("results", a.store.search(str(argAny(args, 0)))), nil
+	case "mcp:status":
+		return okJSON("mcp", a.mcpInfo()), nil
+	case "mcp:rotateToken":
+		return a.handleMcpRotateToken()
 
 	// ---- focus / habits ----
 	case "focus:start":
@@ -742,7 +865,9 @@ func (a *Backend) focusComplete(mins int) {
 	a.store.saveDataLocked()
 	a.store.mu.Unlock()
 	a.mu.Unlock()
-	a.toast(fmt.Sprintf("专注完成：%d 分钟。今天已完成 %d 个专注", mins, count), "success", 4200)
+	msg := fmt.Sprintf("专注完成：%d 分钟。今天已完成 %d 个专注", mins, count)
+	a.toast(msg, "success", 4200)
+	a.notify("专注完成", fmt.Sprintf("%d 分钟专注结束，今天已完成 %d 个专注", mins, count))
 	a.broadcast()
 }
 
@@ -788,7 +913,30 @@ func (a *Backend) handleConfigSet(path string, value any) (string, error) {
 		}
 	}
 	if path == "alwaysOnTop" && a.ctx != nil {
-		runtime.WindowSetAlwaysOnTop(a.ctx, truthy(a.store.cfgGet("alwaysOnTop")))
+		runtime.WindowSetAlwaysOnTop(a.ctx, a.store.alwaysOnTopEnabled())
+	}
+	if path == "autoLaunch" {
+		if err := setAutoLaunch(truthy(a.store.cfgGet("autoLaunch"))); err != nil {
+			a.toast("设置开机自启失败："+err.Error(), "error", 3200)
+		}
+	}
+	if path == "shortcutEnabled" || path == "shortcut" {
+		a.reloadHotkey()
+	}
+	if path == "mcp.port" || path == "mcp.token" {
+		a.restartMCP()
+	}
+	if strings.HasPrefix(path, "modules.") {
+		if strings.TrimPrefix(path, "modules.") == "mcp" {
+			if a.store.moduleOn("mcp") {
+				a.startMCP()
+			} else {
+				a.stopMCP()
+			}
+		}
+	}
+	if path == "reminders" && truthy(a.store.cfgGet("reminders")) {
+		go a.tickReminders()
 	}
 	if path == "sync.provider" {
 		a.mu.Lock()
@@ -807,25 +955,58 @@ const (
 )
 
 func (a *Backend) handleCollapse(flag bool) (string, error) {
-	win, _ := a.store.cfgGet("window").(M)
-	if win == nil {
-		win = M{"width": 364.0, "height": 560.0}
+	if a.ctx == nil {
+		return "", &appErr{"窗口尚未就绪"}
 	}
+	a.store.mu.Lock()
+	win, _ := a.store.cfg["window"].(M)
+	if win == nil {
+		win = M{"width": float64(364), "height": float64(560)}
+		a.store.cfg["window"] = win
+	}
+	wasCollapsed := truthy(a.store.cfg["widget"].(M)["collapsed"])
+	a.store.mu.Unlock()
+
 	if flag {
-		// remember expanded size before shrinking
-		w, h := runtime.WindowGetSize(a.ctx)
-		if w > pillWidth+20 || h > pillHeight+20 {
-			win["width"] = float64(w)
-			win["height"] = float64(h)
+		// 记住展开态的位置和尺寸（仅在之前是展开态时更新，避免把 204×56 存进去）
+		if !wasCollapsed {
+			x, y := runtime.WindowGetPosition(a.ctx)
+			w, h := runtime.WindowGetSize(a.ctx)
+			if w >= 300 && h >= 380 {
+				win["width"] = float64(w)
+				win["height"] = float64(h)
+			}
+			win["x"], win["y"] = float64(x), float64(y)
 		}
+		// Wails 窗口默认 MinWidth=300 / MinHeight=380 会把收起尺寸 204×56 夹回去，
+		// 必须先放宽最小尺寸再缩小窗口（否则会出现“胶囊悬在大白框中间”的现象）。
+		runtime.WindowSetMinSize(a.ctx, pillWidth, pillHeight)
+		runtime.WindowSetMaxSize(a.ctx, 2400, 1600)
 		runtime.WindowSetSize(a.ctx, pillWidth, pillHeight)
+		// 收起时保持窗口位置在屏幕内
 	} else {
-		runtime.WindowSetSize(a.ctx, int(numf(win["width"])), int(numf(win["height"])))
+		w, h := int(numf(win["width"])), int(numf(win["height"]))
+		if w < 300 {
+			w = 364
+		}
+		if h < 380 {
+			h = 560
+		}
+		runtime.WindowSetMinSize(a.ctx, 300, 380)
+		runtime.WindowSetMaxSize(a.ctx, 640, 900)
+		runtime.WindowSetSize(a.ctx, w, h)
+		if x, ok := win["x"].(float64); ok {
+			runtime.WindowSetPosition(a.ctx, int(x), int(numf(win["y"])))
+		}
 	}
 	_ = a.store.setConfigPath("widget.collapsed", flag)
+	if !flag {
+		runtime.WindowSetMaxSize(a.ctx, 640, 900)
+	}
 	a.broadcast()
 	return okJSON(), nil
 }
+
 
 var (
 	user32               = syscall.NewLazyDLL("user32.dll")
@@ -969,7 +1150,10 @@ func (a *Backend) handleSettingsClose() string {
 	runtime.WindowSetMaxSize(a.ctx, 640, 900)
 	runtime.WindowSetSize(a.ctx, w, h)
 	runtime.WindowSetPosition(a.ctx, x, y)
-	runtime.WindowSetAlwaysOnTop(a.ctx, truthy(a.store.cfgGet("alwaysOnTop")))
+	runtime.WindowSetAlwaysOnTop(a.ctx, a.store.alwaysOnTopEnabled())
+	if truthy(a.store.cfgGet("widget.collapsed")) {
+		_, _ = a.handleCollapse(true)
+	}
 	a.broadcast()
 	return okJSON()
 }
@@ -1071,6 +1255,17 @@ func (a *Backend) handleImport() (string, error) {
 }
 
 // ---------- background loop ----------
+
+func (a *Backend) reminderLoop() {
+	ticker := time.NewTicker(20 * time.Second)
+	defer ticker.Stop()
+	for range ticker.C {
+		if a.ctx == nil {
+			continue
+		}
+		a.tickReminders()
+	}
+}
 
 func (a *Backend) backgroundLoop() {
 	ticker := time.NewTicker(60 * time.Second)

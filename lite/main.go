@@ -32,6 +32,7 @@ func main() {
 	}
 	webviewData := filepath.Join(bk.store.dir, "webview2")
 	_ = os.MkdirAll(webviewData, 0o755)
+	alwaysOnTop := bk.store.alwaysOnTopEnabled()
 
 	err = wails.Run(&options.App{
 		Title:            "浮光",
@@ -42,11 +43,12 @@ func main() {
 		MaxWidth:         640,
 		MaxHeight:        900,
 		Frameless:        true,
-		AlwaysOnTop:      true,
+		AlwaysOnTop:      alwaysOnTop,
 		BackgroundColour: &options.RGBA{R: 0, G: 0, B: 0, A: 0},
 		AssetServer:      &assetserver.Options{Assets: assets},
 		OnStartup:        bk.startup,
 		OnBeforeClose:    bk.onBeforeClose,
+		OnShutdown:       bk.onShutdown,
 		Bind:             []interface{}{bk},
 		Windows: &windows.Options{
 			WebviewIsTransparent:              true,

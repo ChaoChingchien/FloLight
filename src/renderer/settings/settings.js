@@ -1572,6 +1572,7 @@
       const on = mods[m.id] !== undefined ? !!mods[m.id] : !!m.on;
       (m.kind === 'ext' ? extEl : baseEl).append(moduleCard({ ...m, on }));
     }
+    renderMcpCard(mods);
     // 关掉的模块：设置页导航里对应入口一起隐藏；如果正停在那一页就退回「常规」
     let currentHidden = false;
     for (const b of qsa('#nav .nav-item')) {
@@ -1584,7 +1585,50 @@
     if (currentHidden) setTab('general');
   }
 
+  function renderMcpCard(mods) {
+    const card = $('mcpCard');
+    if (!card) return;
+    const listed = (state.moduleList || []).some((m) => m.id === 'mcp');
+    const on = listed && !!mods.mcp;
+    card.hidden = !on;
+    if (!on) return;
+    const m = state.mcp || {};
+    setValue($('mcpUrl'), m.url || `http://127.0.0.1:${m.port || 38471}/mcp`);
+    setValue($('mcpToken'), m.token || '');
+    const st = $('mcpStatus');
+    if (st) {
+      st.textContent = m.running ? '服务运行中（仅监听 127.0.0.1）' : '服务未运行：请检查端口是否被占用';
+      st.className = `field-hint ${m.running ? 'text-ok' : 'text-err'}`;
+    }
+  }
+
   function bindModules() {
+    const copyBtn = $('btnCopyMcpToken');
+    if (copyBtn) {
+      copyBtn.addEventListener('click', async () => {
+        const v = ($('mcpToken') && $('mcpToken').value) || '';
+        if (!v) return;
+        await api.copyText(v);
+        showToast('已复制 MCP Token', 'success', 2000);
+      });
+    }
+    const copyUrl = $('btnCopyMcpUrl');
+    if (copyUrl) {
+      copyUrl.addEventListener('click', async () => {
+        const v = ($('mcpUrl') && $('mcpUrl').value) || '';
+        if (!v) return;
+        await api.copyText(v);
+        showToast('已复制 MCP 接口地址', 'success', 2000);
+      });
+    }
+    const rotate = $('btnRotateMcpToken');
+    if (rotate) {
+      rotate.addEventListener('click', async () => {
+        if (!window.confirm('重新生成后旧 Token 会立即失效，正在使用它的客户端需要更新配置。继续吗？')) return;
+        const res = await call(api.mcp.rotateToken(), { silent: true });
+        if (res.ok) showToast(res.toast || '已重新生成 MCP Token', 'success', 2400);
+      });
+    }
     for (const el of [$('moduleListBase'), $('moduleListExt')]) {
       if (!el) continue;
       el.addEventListener('change', async (e) => {

@@ -520,10 +520,11 @@ func (s *Store) buildStateLocked() M {
 			"gdriveClientSecret": s.hasSecretLocked("sync.gdrive.clientSecret"), "gdriveRefreshToken": s.hasSecretLocked("sync.gdrive.refreshToken"),
 			"aiApiKey": s.hasSecretLocked("ai.apiKey"),
 		},
-		"secureStorage": false,
+		"secureStorage": s.secure,
+		"mcp":           b.mcpPublicLocked(cfg, mods["mcp"].(bool)),
 		"runtime": M{
 			"platform": "win32", "version": appVersion, "dataDir": s.dir, "lite": true,
-			"launchAtLogin": false,
+			"launchAtLogin": truthy(cfg["autoLaunch"]), "shortcutRegistered": b.hotkeyRegistered,
 		},
 	}
 }

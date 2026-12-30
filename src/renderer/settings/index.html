@@ -125,7 +125,7 @@
             <div class="row">
               <div class="row-main">
                 <div class="row-label">到期提醒</div>
-                <div class="row-hint">滴答清单里带具体时刻的任务，到点前 10 分钟弹一次系统通知；被筛选隐藏的任务不会打扰你</div>
+                <div class="row-hint">滴答清单与本地待办里带具体时刻的任务（如「今天 15:00」），到点前 10 分钟弹一次系统通知；被筛选隐藏的任务不会打扰你</div>
               </div>
               <div class="row-ctl"><label class="switch"><input type="checkbox" id="tgReminders" /><span class="track"></span></label></div>
             </div>
@@ -144,7 +144,8 @@
               <li>拖动浮窗标题栏可以移动位置；拖动右下角的小三角可以调整大小，位置和尺寸会被记住。</li>
               <li>点标题栏的「−」把浮窗收成一条计数条，只占一点点桌面；再点一下即展开。</li>
               <li>点「×」只是隐藏到系统托盘，程序还在后台同步；要完全退出请右键托盘图标。</li>
-              <li>在底部输入框开头写「今天 / 明天 / 周五 / 下周一」，会自动设好截止日期；旁边的日历按钮也可以选日期。</li>
+              <li>在底部输入框开头写「今天 / 明天 / 周五 / 下周一」，会自动设好截止日期；加上时刻（如「今天 15:00 写周报」「明天 09:30 开会」）还会到点提醒。</li>
+              <li>按 <span class="mono">Ctrl+K</span> 可以跨待办与笔记快速搜索；点击标题栏的放大镜也可以。</li>
               <li>浮窗里每条本地待办，鼠标移上去双击即可编辑标题、日期和优先级。</li>
             </ul>
           </div>
@@ -735,6 +736,32 @@
             <h2 class="card-title">扩展模块 <span class="field-hint text-ok" style="font-weight:500">默认不装 · 按需激活</span></h2>
             <p class="card-desc">专注计时、习惯打卡这些「别人家 App 有」的功能，浮光默认<strong>不装</strong>；想要哪个就打开哪个，浮窗标题栏会多出对应的小标签。</p>
             <div class="module-list" id="moduleListExt"></div>
+          </div>
+
+          <div class="card" id="mcpCard" hidden>
+            <h2 class="card-title">本地 MCP 服务 <span class="field-hint text-ok" style="font-weight:500">仅本机 · Bearer Token</span></h2>
+            <p class="card-desc">「本地 MCP 服务」模块开启后，浮光会在 <span class="mono">127.0.0.1</span> 上提供 MCP（Model Context Protocol）HTTP 接口，把读取 / 新增 / 完成待办、读取笔记、查看团队派发暴露给支持 MCP 的 AI 客户端。只监听本机，且必须带下面的 Bearer Token。</p>
+            <div class="row">
+              <div class="row-main">
+                <div class="row-label">接口地址</div>
+                <div class="input-row">
+                  <input class="input mono" id="mcpUrl" readonly />
+                  <button class="btn btn-ghost" id="btnCopyMcpUrl">复制</button>
+                </div>
+                <div class="field-hint" id="mcpStatus"></div>
+              </div>
+            </div>
+            <div class="row">
+              <div class="row-main">
+                <div class="row-label">Bearer Token</div>
+                <div class="input-row">
+                  <input class="input mono" id="mcpToken" readonly />
+                  <button class="btn btn-ghost" id="btnCopyMcpToken">复制</button>
+                  <button class="btn btn-ghost" id="btnRotateMcpToken">重新生成</button>
+                </div>
+                <div class="field-hint">请求头：<span class="mono">Authorization: Bearer &lt;token&gt;</span>；轮换后旧 Token 立即失效。</div>
+              </div>
+            </div>
           </div>
         </section>
 
