@@ -47,10 +47,12 @@ func main() {
 		BackgroundColour: &options.RGBA{R: 0, G: 0, B: 0, A: 0},
 		AssetServer:      &assetserver.Options{Assets: assets},
 		OnStartup:        bk.startup,
+		OnDomReady:       bk.onDomReady,
 		OnBeforeClose:    bk.onBeforeClose,
 		OnShutdown:       bk.onShutdown,
 		Bind:             []interface{}{bk},
 		Windows: &windows.Options{
+			WindowClassName:                  windowClassName,
 			WebviewIsTransparent:              true,
 			WindowIsTranslucent:               true,
 			BackdropType:                      windows.None, // 不用 Mica/亚克力，避免胶囊后面垫一块方形系统底色

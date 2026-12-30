@@ -1659,3 +1659,42 @@ details.fold > summary:hover {
 .module-ctl {
   flex: none;
 }
+
+
+/* Lite (Wails single-window) settings chrome: native drag regions and back/hide buttons */
+.topbar {
+  --wails-draggable: drag;
+}
+.side-brand {
+  --wails-draggable: drag;
+}
+.lite-back-btn,
+.lite-hide-btn {
+  position: fixed;
+  top: 20px;
+  z-index: 10000;
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 8px;
+  border: 1px solid var(--line-strong, rgba(0, 0, 0, 0.14));
+  background: var(--card-bg, #ffffff);
+  color: var(--ink, #333333);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  --wails-draggable: no-drag;
+}
+.lite-back-btn {
+  right: 96px;
+}
+.lite-hide-btn {
+  right: 26px;
+  width: 56px;
+  padding: 0;
+}
+.lite-back-btn:hover,
+.lite-hide-btn:hover {
+  border-color: var(--accent, #d9552a);
+  color: var(--accent, #d9552a);
+}

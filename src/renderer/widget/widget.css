@@ -3432,6 +3432,7 @@ body.view-insights .ft {
 .pill {
   --wails-draggable: drag;
 }
+.resize-grip,
 .hd-actions,
 .hd-actions *,
 .mode-seg,

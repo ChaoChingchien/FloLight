@@ -164,8 +164,27 @@ npm test
 3. **窗口尺寸上限与收起**：默认 `MinWidth=300 / MinHeight=380` 与 `MaxWidth=640 / MaxHeight=900` 是浮窗档；切到设置页前放宽到 `Min(860,620) / Max(2400,1600)`，收起成 204×56 计数条前必须先把 `MinSize` 降到 `(204,56)`，否则窗口会被最小尺寸夹住。
 4. **Go 锁不可重入，网络调用绝不持锁**：`Store.mu` 内一律调用 `*Locked` 辅助函数（`hasSecretLocked`、`resolveModulesLocked`、`moduleOnLocked`…）；`p.Push` / `p.Pull` 等网络请求放到锁外执行。
 5. **托盘 / 快捷键消息循环**：必须在一个 `runtime.LockOSThread()` 的 goroutine 上创建隐藏窗口并跑 `GetMessageW` 循环；`RegisterHotKey` 与托盘图标都在该窗口线程上操作，改配置时通过 `PostMessage` 通知线程内重新注册。
-6. **浮窗拖动与透明边框（重要）**：
-   - 展开态标题栏 `.hd` 与收起胶囊 `.pill` 用 CSS `--wails-draggable: drag`（交互按钮 `.mode-seg` / `.hd-actions` / `.pill-expand` 设为 `no-drag`）——Wails 会走 Windows 原生 `HTCAPTION` 移动循环，跟手且不经过前端 IPC，也不受 200% DPI 下「CSS 逻辑像素 vs Win32 物理像素」2 倍比例差影响。**不要只写 `-webkit-app-region: drag`**（那是 Chromium/Electron 私有属性，WebView2 里不生效）；也不要再用 `screenX` 差值喂给 `runtime.WindowSetPosition`（Wails 的 `SetPos` 接收物理像素且会把 Z 序改成 `HWND_TOP`）。
-   - 原生拖动不触发前端 `dragEnd`，由 `positionWatchLoop`（400ms 轮询 + 稳定两拍判定）把新坐标写入 `config.json`。
-   - 纯透明窗口三件套：`WebviewIsTransparent: true`、`WindowIsTranslucent: true` + `BackdropType: windows.None`（`DWMSBT_NONE`，不铺 Mica 方形底色）、`DisableFramelessWindowDecorations: true`（不调用 `ExtendFrameIntoClientArea(1px)` 画 DWM 外框）；并在 `startup` 里把 `DWMWA_BORDER_COLOR` 设为 `DWMWA_COLOR_NONE`（`0xFFFFFFFE`）。否则胶囊四周会跟着一个方形边框 / 底色块。
-6. **冷启动白屏与调试**：生产版首次启动 WebView2 需要几秒；临时调试可 `go build -tags desktop,production,debug,devtools` 后按 `F12` 打开 DevTools。`lite/cmd/goshot` 是 QA 用的截图 / 坐标辅助小工具，不要用它来打扰日常使用者的桌面。
+6. **浮窗拖动、缩放与透明边框（重要，改窗口代码前必读）**：
+   - **原生拖动**：展开态标题栏 `.hd` 与收起胶囊 `.pill` 用 CSS `--wails-draggable: drag`（交互区 `.mode-seg`、`.hd-actions`、`.resize-grip`、`.pill-expand` 设为 `no-drag`）——Wails 运行时在 `mousedown` + 首次 `mousemove` 时发 `"drag"`，Go 侧 `ReleaseCapture()` + `PostMessage(WM_NCLBUTTONDOWN, HTCAPTION)` 走 Windows 原生移动循环。**不要只写 `-webkit-app-region: drag`**（Electron 私有属性，WebView2 不识别），也不要用 `screenX` 差值逐帧调 `WindowSetPosition`（Wails `SetPos` 会加 `workRect.Left/Top` 偏移且把 `hWndInsertAfter` 设为 `HWND_TOP`）。原生拖动后由 `windowStateWatchLoop` + `geomTracker`（400ms 轮询、位置稳定两拍后与最新配置比对）持久化。
+   - **胶囊点击与拖动防冲突**：`--wails-draggable` 交给原生循环后，胶囊点击展开必须校验拖动距离（`maxDist <= 8`）且未收到 `blur` / `pointercancel`，否则拖拽结束后的合成 `click` 会误展开。
+   - **Wails `enableResize` 与 `resizeEdge` 陷阱**：Wails 前端 6px 边缘缩放由 `window.wails.flags.enableResize` 控制，胶囊态必须设为 `false`，并且**同时把 `window.wails.flags.resizeEdge` 置为 `undefined`（`shouldDrag=false`）**——否则残留的 `resizeEdge` 会让下一次胶囊 `mousedown` 被 Wails 当成 `"resize:w-resize"` 而不是 `"drag"`。收起态右下角手柄在轻量版走 `widget:resizeNative`（原生 `HTBOTTOMRIGHT` 循环），不用逐帧 `widget:resizeTo`。
+   - **绝不用 Wails `WindowSetPosition` / 单独依赖 `WindowSetMinSize` 落尺寸**：Wails `winc` 的 `SetPos` 会额外加 `workRect.Left/Top`；`SetMinSize`/`SetMaxSize` 内部有一次**未按 DPI 缩放的 `MoveWindow`**（200% 下把 DIP 值当物理像素直接改小窗口）；而 **Win32 `SetWindowPos` 本身也会查询 `WM_GETMINMAXINFO` 并按 `PtMinTrackSize` 夹取尺寸**。正确顺序（见 `lite/app.go` `applyExpandedWindow` / `applyPillWindow` 与 `lite/geometry_windows.go`）：先用 `runtime.WindowSetMinSize` / `WindowSetMaxSize` 更新 `fm.minWidth` 等字段（胶囊态 min=`204×56`，展开态 min=`300×380`），随后**立刻用纯 Win32 `SetWindowPos`（物理像素、`SWP_NOZORDER` 不抢焦点不改 Z 序）写入精确尺寸与左上角**。设置页居中也要先把 DIP 尺寸按 `GetDpiForWindow/96` 换算成物理像素再对 `rcWork` 居中。
+   - **坐标与尺寸约定**：`config.json` 的 `window.width/height` 存**展开态 DIP** 尺寸，`window.x/y` 存**展开态左上角物理屏幕像素**；胶囊收起位置与设置页居中尺寸都不写入该配置（设置页 `inSettings` / `settingsOpen` 期间监听器不保存）。`MonitorFromPoint` 在 Win64 ABI 下第一个参数是 `POINT` **按值打包**进一个 64 位寄存器（低 32 位 X、高 32 位 Y，用 `packPointParam`），传 `unsafe.Pointer` 会被当成坐标导致恒返回 0。
+   - **纯透明无边框四件套 + 类背景刷**：`WebviewIsTransparent: true`、`WindowIsTranslucent: true` + `BackdropType: windows.None`（`DWMSBT_NONE`）、`DisableFramelessWindowDecorations: true`；启动与每次 `OnDomReady` 调 `applyTransparentWindowFrame()`（设 `DWMWA_BORDER_COLOR = DWMWA_COLOR_NONE`、`DWMSBT_NONE`、把类背景刷改为 `NULL_BRUSH` 防止擦背景时刷出方框、`DWMWA_WINDOW_CORNER_PREFERENCE = DONOTROUND` 避免 DWM 二次切圆角）。`WindowClassName` 固定为 `FloLightWidgetWindow`，查找句柄按类名+PID 匹配（不会误选文件对话框或托盘消息窗口）。
+   - **Wails `OnDomReady` 注意**：它在独立 goroutine 执行且可能随重定向多次触发；Wails `navigationCompleted` 在其返回后还会执行 `enableResize = true`，所以 `onDomReady` 里做了 250ms 延迟复校。
+7. **冷启动白屏与调试**：生产版首次启动 WebView2 需要几秒；临时调试可 `go build -tags desktop,production,debug,devtools` 后按 `F12` 打开 DevTools。**不要在用户桌面上用脚本模拟键鼠测试 UI**（抢鼠标、抢焦点）。标准 UI 验收用 `npm run qa:lite`（见下节）。
+
+
+## 独立桌面 UI 自动化验收（`npm run qa:lite`）
+
+不改用户正在运行的进程、不切桌面、不注入 OS 键鼠输入，即可完整验证浮窗几何与拖动规则：
+
+- `npm run qa:lite` 会先同步前端资源，再用 `-tags liteqa` 编译专用测试二进制（测试钩子只在 `lite/qa_liteqa.go` 与 `lite/qa_hook.go` 下通过构建标签隔离，正式 `npm run lite` 产物**不包含**任何 QA 代码）和一个纯 Win32 独立桌面运行器（`scripts/qa-lite/runner.go`）。
+- 运行器用 Win32 `CreateDesktopW` 新建独立 Windows 桌面并通过 `STARTUPINFO.Desktop` 在其上启动测试进程；**从不调用 `SwitchDesktop`**，也不调用 `SendInput` / `keybd_event` / `mouse_event`。
+- 页面内的验证脚本（`scripts/qa-lite/ui-e2e.js`）只派发 DOM 合成事件并调用真实的 `window.floatdo` / Wails 桥，覆盖：
+  1. `.hd` / `.pill` 与按钮的 `--wails-draggable` 计算值、Wails 运行时 `"drag"` 管线触发（按钮不触发）；
+  2. 10 次真实收起/展开按钮与胶囊主体点击循环（200% DPI 下物理尺寸精确为 `408×112` 与展开 `728×1200`，零漂移）；
+  3. `resizeEdge` 残留清理、胶囊拖拽后合成 `click` 不误展开；
+  4. 非 IPC 窗口移动/缩放后 `config.json` 持久化，设置页居中（中心误差 0）与返回后位置尺寸精确恢复；
+  5. 胶囊非客户区外框厚度为 0、`DWMSBT_NONE` 生效；以及**冷启动即为收起态且 `alwaysOnTop=false`** 时窗口精确落在 `204×56` DIP 且无 `WS_EX_TOPMOST`。
+- 默认证据输出目录 `.workbuddy/audit/ui-fix-r5/evidence`，也可运行 `node scripts/qa-lite.js <输出目录>` 自定义目录。

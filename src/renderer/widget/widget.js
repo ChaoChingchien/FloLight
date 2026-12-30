@@ -2744,17 +2744,63 @@
   function bindPill() {
     if (api.lite) {
       // 轻量版（Wails）：胶囊拖动交给 CSS --wails-draggable: drag 的 Windows 原生移动循环，
-      // 避免每帧走 IPC 造成的不跟手，也避开 CSS 逻辑像素与 Win32 物理像素的高 DPI 比例误差。
-      // 未发生位移的点击（非展开按钮）依然展开浮窗。
-      let downX = 0;
-      let downY = 0;
-      els.pill.addEventListener('pointerdown', (e) => {
-        downX = e.screenX;
-        downY = e.screenY;
-      }, true);
+      // 避免每帧走 IPC 的不跟手和 200% DPI 下 CSS 像素 vs 物理像素比例差。
+      // 只有未发生位移、未丢失捕获的纯点击才展开浮窗，杜绝原生拖拽结束后合成 click 误展开。
+      let downSX = 0;
+      let downSY = 0;
+      let maxDist = 0;
+      let pressed = false;
+      let cancelled = false;
+      const onMove = (ev) => {
+        if (!pressed) return;
+        maxDist = Math.max(maxDist, Math.hypot(ev.screenX - downSX, ev.screenY - downSY));
+      };
+      const cleanup = () => {
+        window.removeEventListener('pointermove', onMove, true);
+        window.removeEventListener('pointercancel', onCancel, true);
+        window.removeEventListener('blur', onBlur, true);
+      };
+      const onCancel = () => {
+        cancelled = true;
+        cleanup();
+      };
+      const onBlur = () => {
+        cancelled = true;
+      };
+      els.pill.addEventListener(
+        'pointerdown',
+        (e) => {
+          if (e.button !== 0) return;
+          pressed = true;
+          cancelled = false;
+          maxDist = 0;
+          downSX = e.screenX;
+          downSY = e.screenY;
+          window.addEventListener('pointermove', onMove, true);
+          window.addEventListener('pointercancel', onCancel, true);
+          window.addEventListener('blur', onBlur, true);
+        },
+        true,
+      );
+      els.pill.addEventListener(
+        'pointerup',
+        () => {
+          // 延迟到 click 事件之后再清理状态（同一次点击事件循环中 click 在 pointerup 后触发）
+          setTimeout(() => {
+            pressed = false;
+            cleanup();
+          }, 0);
+        },
+        true,
+      );
       els.pill.addEventListener('click', (e) => {
         if (e.target.closest('#btnExpand')) return;
-        if (Math.hypot(e.screenX - downX, e.screenY - downY) > 10) return;
+        const dist = Math.hypot(e.screenX - downSX, e.screenY - downSY);
+        if (cancelled || maxDist > 8 || dist > 8) {
+          pressed = false;
+          cleanup();
+          return;
+        }
         if (state && state.config.widget.collapsed) api.widgetCollapse(false);
       });
       return;
@@ -2811,6 +2857,11 @@
       if (e.button !== 0) return;
       e.preventDefault();
       e.stopPropagation();
+      if (api.lite) {
+        // 轻量版：右下角手柄交给 Windows 原生 HTBOTTOMRIGHT 缩放循环，不逐帧发 IPC，DPI 自动换算
+        if (typeof api.widgetResizeNative === 'function') api.widgetResizeNative();
+        return;
+      }
       const startX = e.screenX;
       const startY = e.screenY;
       let raf = 0;

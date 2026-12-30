@@ -135,6 +135,7 @@
     widgetDragStart: () => INVOKE('widget:dragStart', []),
     widgetDragTo: (dx, dy) => INVOKE('widget:dragTo', [dx, dy]),
     widgetDragEnd: () => INVOKE('widget:dragEnd', []),
+    widgetResizeNative: () => INVOKE('widget:resizeNative', []),
     widgetResizeStart: () => INVOKE('widget:resizeStart', []),
     widgetResizeTo: (dw, dh) => INVOKE('widget:resizeTo', [dw, dh]),
     widgetResizeEnd: () => INVOKE('widget:resizeEnd', []),
@@ -208,26 +209,29 @@
   window.addEventListener('error', (e) => showErr('[error] ' + (e.message || e.error) + ' @ ' + (e.filename || '').split('/').pop() + ':' + (e.lineno || 0)));
   window.addEventListener('unhandledrejection', (e) => showErr('[promise] ' + ((e.reason && (e.reason.message || e.reason)) || 'unknown')));
 
-  // Settings page in the single-window lite build: drag strip + a way back to the widget.
+  // Settings page in the single-window lite build: native drag on topbar/side-brand + back-to-widget & hide-to-tray buttons.
   if (window.location.pathname.indexOf('/settings/') >= 0) {
     const addChrome = () => {
-      const bar = document.createElement('div');
-      bar.style.cssText =
-        'position:fixed;top:0;left:0;right:0;height:26px;z-index:9999;--wails-draggable:drag;';
       const back = document.createElement('button');
+      back.type = 'button';
+      back.id = 'liteBtnBackWidget';
+      back.className = 'lite-back-btn';
       back.textContent = '← 返回浮光';
-      back.title = '返回待办浮窗';
-      back.style.cssText =
-        'position:fixed;top:34px;right:18px;z-index:10000;height:28px;padding:0 11px;border-radius:8px;border:1px solid rgba(0,0,0,.12);' +
-        'background:#fff;color:#333;font:600 12px system-ui,-apple-system,"Segoe UI",sans-serif;cursor:pointer;box-shadow:0 1px 3px rgba(0,0,0,.08);--wails-draggable:no-drag;';
+      back.title = '收起设置并返回待办浮窗';
       back.onclick = async () => {
         await INVOKE('settings:close', []);
         window.location.href = '/widget/index.html';
       };
-      document.body.append(bar, back);
-      // The sidebar brand area doubles as a drag handle.
-      const brand = document.querySelector('.side-brand');
-      if (brand) brand.style.setProperty('--wails-draggable', 'drag');
+      const hideBtn = document.createElement('button');
+      hideBtn.type = 'button';
+      hideBtn.id = 'liteBtnHideSettings';
+      hideBtn.className = 'lite-hide-btn';
+      hideBtn.textContent = '隐藏';
+      hideBtn.title = '隐藏到系统托盘（托盘右键或 Ctrl+Alt+T 重新显示）';
+      hideBtn.onclick = () => {
+        INVOKE('widget:hide', []);
+      };
+      document.body.append(back, hideBtn);
     };
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', addChrome);
     else addChrome();

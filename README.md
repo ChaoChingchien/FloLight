@@ -118,6 +118,7 @@ npm run android:release           # → dist/FloLight-android-release.apk（正�
 | `npm run icons` | 用纯 Python 标准库重新生成 `assets/` 下的图标（需要 Python 3） |
 | `npm run android:icons` | 重新生成安卓图标与启动图（修改图标后执行，再重打 APK） |
 | `npm run lite` | 构建 Go + Wails 轻量版 → `dist/FloLight-Lite/FloLightLite.exe`（约 13 MB；需要 Go 1.26+，见 docs/LITE.md） |
+| `npm run qa:lite` | 在**独立 Windows 桌面**运行轻量版 UI 端到端验收（拖动规则、10 次收放、设置往返、透明无边框、冷启动置顶/收起；不切用户桌面、不动鼠标键盘） |
 
 ---
 

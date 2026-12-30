@@ -50,32 +50,48 @@ func TestDragTargetPhysicalUsesCursorDeltaNotCSSDelta(t *testing.T) {
 	}
 }
 
-func TestWinPosTrackerSavesAfterNativeDragSettles(t *testing.T) {
-	var tr winPosTracker
-	// 初始同步，不应写
-	if save, _, _ := tr.tick(100, 100, 90, 40); save {
+func TestGeomTrackerPersistsOnlyExpandedStableBounds(t *testing.T) {
+	var tr geomTracker
+	// 初始同步：不写
+	if sp, ss := tr.observe(100, 100, 364, 600, 90, 40, 360, 590, false, false, true); sp || ss {
 		t.Fatal("should not save on initial tick")
 	}
-	// 连续拖动过程中位置不断变化，不应保存
-	for i := 1; i <= 5; i++ {
-		if save, _, _ := tr.tick(100+i*40, 100+i*20, 90, 40); save {
-			t.Fatal("should not save while position still moving")
+	// 移动过程中：不写
+	if sp, ss := tr.observe(180, 140, 364, 600, 90, 40, 360, 590, false, false, true); sp || ss {
+		t.Fatal("should not save while still moving")
+	}
+	// 稳定第 1 拍：不写
+	if sp, ss := tr.observe(180, 140, 364, 600, 90, 40, 360, 590, false, false, true); sp || ss {
+		t.Fatal("should wait one more stable tick")
+	}
+	// 稳定第 2 拍：位置与尺寸有变化，且 config 传入的是最新读取值 -> 写
+	if sp, ss := tr.observe(180, 140, 364, 600, 90, 40, 360, 590, false, false, true); !sp || !ss {
+		t.Fatalf("expected pos & size save on settled tick, got %v %v", sp, ss)
+	}
+	// 下一拍 config 已更新为新值 -> 不再重复写
+	if sp, ss := tr.observe(180, 140, 364, 600, 180, 140, 364, 600, false, false, true); sp || ss {
+		t.Fatal("should not rewrite once config reflects new bounds")
+	}
+	// 设置页打开期间移动/居中窗口：绝不把设置页位置写进浮窗配置
+	for i := 0; i < 5; i++ {
+		if sp, ss := tr.observe(800, 500, 1060, 760, 180, 140, 364, 600, false, true, true); sp || ss {
+			t.Fatal("must never persist settings window geometry into widget config")
 		}
 	}
-	// 停下后的第 1 个 tick 仍不保存，第 2 个 tick（位置稳定）保存一次
-	if save, _, _ := tr.tick(300, 200, 90, 40); save {
-		t.Fatal("should wait one more tick before saving")
+	// 胶囊收起态拖动：不写展开配置
+	for i := 0; i < 5; i++ {
+		if sp, ss := tr.observe(300, 300, 204, 56, 180, 140, 364, 600, true, false, true); sp || ss {
+			t.Fatal("must never persist pill geometry into expanded widget config")
+		}
 	}
-	save, x, y := tr.tick(300, 200, 90, 40)
-	if !save || x != 300 || y != 200 {
-		t.Fatalf("expected settled save at (300,200), got save=%v (%d,%d)", save, x, y)
-	}
-	// 之后保持不动不再重复写
-	if save, _, _ := tr.tick(300, 200, 300, 200); save {
-		t.Fatal("should not rewrite unchanged position")
+	// 外部程序刚把窗口位置改回 (180,140)（cfg 也是 180,140），内部 tracker 仍在旧位置：
+	// 在窗口静止后也不会用旧缓存覆盖 cfg
+	var tr2 geomTracker
+	tr2.observe(100, 100, 364, 600, 100, 100, 364, 600, false, false, true)
+	for i := 0; i < 4; i++ {
+		tr2.observe(100, 100, 364, 600, 180, 140, 364, 600, false, false, true)
 	}
 }
-
 func TestWidgetCSSDeclaresWailsNativeDragRegions(t *testing.T) {
 	css, err := os.ReadFile(filepath.Join("..", "src", "renderer", "widget", "widget.css"))
 	if err != nil {
@@ -700,5 +716,73 @@ func TestMCPModuleLifecycleAndTools(t *testing.T) {
 	}
 	if _, err := client.Post(url, "application/json", strings.NewReader(`{}`)); err == nil {
 		t.Fatal("MCP server should be stopped after disabling the module")
+	}
+}
+
+func TestPlanPillAndExpandedBoundsHighDPI(t *testing.T) {
+	// 200% DPI，4K 显示器工作区（物理 3840×2040）
+	work := rectLTRB{0, 0, 3840, 2040}
+	// 收起：物理尺寸必须是 204*2 × 56*2 = 408×112，而不是 204×56 或 182×300
+	px, py, wPx, hPx := planPillBounds(geomPlanInput{
+		Scale: 2.0, CurXPx: 1000, CurYPx: 500, SavedW: 364, SavedH: 600, Work: work,
+	}, true)
+	if px != 1000 || py != 500 || wPx != 408 || hPx != 112 {
+		t.Fatalf("pill physical bounds wrong: (%d,%d,%d,%d)", px, py, wPx, hPx)
+	}
+	// 从胶囊展开：DIP 尺寸回到 364×600，物理尺寸为 728×1200，位置以胶囊左上角为基准
+	ex, ey, ewDIP, ehDIP := planExpandedBounds(geomPlanInput{
+		Scale: 2.0, CurXPx: 1000, CurYPx: 500, SavedW: 364, SavedH: 600, Work: work,
+	}, true)
+	if ex != 1000 || ey != 500 || ewDIP != 364 || ehDIP != 600 {
+		t.Fatalf("expanded bounds wrong: (%d,%d,%d,%d)", ex, ey, ewDIP, ehDIP)
+	}
+	// 连续模拟 10 次收放，尺寸不得累加漂移
+	sw, sh := ewDIP, ehDIP
+	for i := 0; i < 10; i++ {
+		px, py, wPx, hPx = planPillBounds(geomPlanInput{Scale: 2.0, CurXPx: px, CurYPx: py, SavedW: sw, SavedH: sh, Work: work}, true)
+		ex, ey, sw, sh = planExpandedBounds(geomPlanInput{Scale: 2.0, CurXPx: px, CurYPx: py, SavedW: sw, SavedH: sh, Work: work}, true)
+		if wPx != 408 || hPx != 112 || sw != 364 || sh != 600 || dipToPx(sw, 2.0) != 728 || dipToPx(sh, 2.0) != 1200 {
+			t.Fatalf("cycle %d size drifted: pillPx=%dx%d expandedDIP=%dx%d", i, wPx, hPx, sw, sh)
+		}
+	}
+	// 胶囊贴屏幕右下边缘，展开后不越出工作区
+	ex, ey, _, _ = planExpandedBounds(geomPlanInput{
+		Scale: 2.0, CurXPx: 3700, CurYPx: 2000, SavedW: 364, SavedH: 600, Work: work,
+	}, true)
+	if ex+728 > work.Right || ey+1200 > work.Bottom {
+		t.Fatalf("expanded window overflowed work area: (%d,%d)", ex, ey)
+	}
+	// 保存位置完全不在任何显示器（拔副屏后重启）：居中到当前显示器工作区
+	ex, ey, _, _ = planExpandedBounds(geomPlanInput{
+		Scale: 1.0, HasSavedXY: true, SavedXPx: 99999, SavedYPx: 99999, SavedOnMon: false, SavedW: 364, SavedH: 600,
+		Work: rectLTRB{0, 0, 1920, 1040},
+	}, false)
+	if ex != (1920-364)/2 || ey != (1040-600)/2 {
+		t.Fatalf("off-screen restore should center in work area, got (%d,%d)", ex, ey)
+	}
+	// 设置页在 200% DPI 下物理像素精确居中（旧代码把 DIP 与物理像素混算导致偏右）
+	sx, sy, swPx, shPx, _, _ := planSettingsBounds(2.0, work)
+	if swPx != 2120 || shPx != 1520 {
+		t.Fatalf("settings px size wrong: %dx%d", swPx, shPx)
+	}
+	if sx+swPx/2 != 1920 || sy+shPx/2 != 1020 {
+		t.Fatalf("settings should be centered in physical work area: center=(%d,%d)", sx+swPx/2, sy+shPx/2)
+	}
+	// 异常配置尺寸回退合理值
+	w, h := clampExpandedDIP(182, 182)
+	if w != widgetDefaultW || h != widgetDefaultH {
+		t.Fatalf("bad config size should fall back to default, got %dx%d", w, h)
+	}
+}
+
+func TestPackPointParamMatchesWin64StructByValueABI(t *testing.T) {
+	got := packPointParam(1746, 600)
+	if uint32(got&0xffffffff) != 1746 || uint32(got>>32) != 600 {
+		t.Fatalf("packPointParam(1746,600) = 0x%x, low/high mismatch", got)
+	}
+	// 副屏在左侧时负坐标也必须按 int32 补码打包到高 32 位
+	neg := packPointParam(-1920, 50)
+	if int32(uint32(neg&0xffffffff)) != -1920 || int32(uint32(neg>>32)) != 50 {
+		t.Fatalf("packPointParam(-1920,50) = 0x%x, signed unpack failed", neg)
 	}
 }

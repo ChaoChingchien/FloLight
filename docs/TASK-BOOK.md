@@ -393,3 +393,25 @@ python -B "$SKILL/check_run_manifest.py"       .workbuddy/audit/run-manifest.jso
 | 胶囊外始终有一个方框跟着 | ① `BackdropType` 默认 `Auto` 在 Windows 11 铺了 Mica 方形底色；② `DisableFramelessWindowDecorations: false` 触发 Wails `ExtendFrameIntoClientArea(1px)` 画 DWM 外框；③ 默认 `DWMWA_BORDER_COLOR` 描边。已改 `BackdropType: windows.None`、`DisableFramelessWindowDecorations: true` 并在启动时设 `DWMWA_BORDER_COLOR = DWMWA_COLOR_NONE` | 在**独立 Windows 桌面**（`CreateDesktopW` + `STARTUPINFO.Desktop`，不切用户桌面、不动鼠标键盘）启动新构建：`PrintWindow` 与 Win32 查询确认收起尺寸精确为 `204×56`、展开 `364×600`、`DWMWA_SYSTEMBACKDROP_TYPE=1`（无系统背景材质）、`WS_EX_NOREDIRECTIONBITMAP` 已启用 |
 
 另外 `scripts/build-lite.js` 增加兼容：构建时若目标 `dist` EXE 正被旧实例占用（Windows 文件锁），会先把旧 EXE 改名保留（不杀进程），再写入新版，避免构建失败或打扰正在运行的窗口。
+
+### 10.7 第五轮 UI 问题综合修复与独立桌面全量验收（2026-12-31）
+
+用户要求「把问题都调好」（涉及展开拖动、胶囊拖动跟手与方框、收起/展开与设置往返稳定性），同时严守「不抢用户鼠标键盘、在独立桌面跑」约束。本轮按 `general-task-workflow` 记录目标、验收条件与证据。
+
+| 发现的问题 / 隐患 | 根因 | 修复与验证证据 |
+|---|---|---|
+| Wails `SetPos` 坐标偏移与 Z 序副作用 | Wails `ControlBase.SetPos` 会额外加 `workRect.Left/Top` 且传 `HWND_TOP`（`SetWindowPos` 未加 `SWP_NOZORDER`）；原 `restoreWindow` / `handleSettingsClose` 混用绝对屏幕坐标与 `WindowGetPosition` | 弃用 `runtime.WindowSetPosition` 做浮窗定位，统一 Win32 `SetWindowPos`（`SWP_NOZORDER`）与 `lite/geometry.go` 纯函数；`MonitorFromPoint` 改按 Win64 值传参打包（`packPointParam` 单测） |
+| `SetWindowPos` 被最小尺寸系统夹回 `600×760` | 独立桌面轨迹日志证实：我们的 `408×112` `SetWindowPos` 发出 3ms 后被 Windows 按 `WM_GETMINMAXINFO` 的 `PtMinTrackSize` 夹回 `300×380` DIP（600×760 物理）——因为收起时漏改 Wails `fm.minWidth` 字段 | `applyPillWindow` 先 `runtime.WindowSetMinSize(204,56)` 更新字段（供 `WM_GETMINMAXINFO`），紧接着精确 Win32 `SetWindowPos`；展开恢复 `300×380` 字段后同样精确落位。10 次循环零漂移（`phase0.json` `noCycleDrift=true, allCollapseSizeOK=true`） |
+| Wails `SetMinSize/SetMaxSize` 内部未缩放 `MoveWindow` | `ControlBase.SetMinSize` 直接把 DIP `clampedWidth` 传给物理像素 `MoveWindow` | 所有 Wails Min/Max 字段更新都后接一次精确 Win32 `SetWindowPos` 覆盖最终尺寸；设置页居中改为 DIP×DPI→物理像素后对工作区 `rcWork` 居中（实测 `centerErrX=0, centerErrY=0`） |
+| 胶囊拖拽后偶发误展开 / `resizeEdge` 残留变缩放 | ① 原生拖动结束后 WebView 可能合成 `click`；② Wails 关闭 `enableResize` 后不清 `resizeEdge`，下一次 `mousedown` 被当成 `"resize:w-resize"` 触发原生缩放循环而非拖动 | `syncResizeJS` 同时清空 `resizeEdge` 和 `shouldDrag`；`bindPill` 记录 `maxDist` / `pointercancel` / `blur` 防误展开。实测 `resizeEdgeClearedOnCollapse=true`、`pillDragClickGuard=true` |
+| 胶囊拖动误触 6px 边缘缩放 | 胶囊窗口外圈透明边距处在 Wails 6px 缩放热区内 | 胶囊态 `enableResize=false`（含 `OnDomReady` 250ms 后复校，抵御 Wails `navigationCompleted` 的覆盖）；`collapsedEdgeResizeDisabled=true` |
+| 原生拖动/手柄/边缘缩放后尺寸位置不落盘 | 原生 `HTCAPTION` / `HTBOTTOMRIGHT` 循环不回调前端 `dragEnd` | `windowStateWatchLoop` + `geomTracker`（与最新 cfg 比较，跳过收起态与设置页）持久化；`qa:setwin` 移动/缩放后实测 `trackerSaved=true` |
+| 关闭设置页后浮窗跳到设置页位置/尺寸 | `handleSettingsClose` 提前把 `inSettings` 置 false，监听器可在恢复几何前把设置页居中位置写进 `window.x/y` | 调换为先 `restoreWindow()` 再 `setInSettings(false)` 与删 `settingsOpen`；实测 `posRestoredNotSettingsCenter=true, sizeRestored=true`（`phase2.json`） |
+| 设置页拖动/关闭入口体验 | 设置页缺轻量版专属返回/隐藏入口，原顶部注入条遮挡内容且背景色不随深色主题 | `.topbar` 与 `.side-brand` 原生拖动 + 主题适配的「← 返回浮光」「隐藏」按钮（`phase1.json` `ok=true`） |
+| 透明胶囊外围方框 | 类背景刷为实色刷 + 系统背景材质/外框/圆角二次裁切 | `DWMWA_BORDER_COLOR=DWMWA_COLOR_NONE`、`DWMSBT_NONE`、NULL_BRUSH 类背景刷、`DWMWA_WINDOW_CORNER_PREFERENCE=DONOTROUND`、`WindowClassName=FloLightWidgetWindow` 精确找句柄。实测非客户区厚度左/上/右=0（`nonClientFrameGone=true`）、`backdropNone=true`、`PrintWindow` 胶囊截图 `collapsed-capsule.png` 外圈无方框 |
+
+**验证结果（全部纯命令行 + 独立 Windows 桌面，零用户桌面键鼠注入）**：
+- `npm run qa:lite` 连续两轮完整运行均 `allPassed=true`（证据 `evidence/`、`evidence-run2/`）。
+- `cd lite && go test -count=1 ./...` 全部通过；`npm test` **118/118** 通过。
+- `npm run lite` 构建通过：`dist/FloLight-Lite/FloLightLite.exe`（约 13.3 MB），且二进制字符串扫描确认不含 `qa:report` / `FloLightQADesk` 等测试代码；同步刷新 `dist/FloLight-Lite-1.0.0-win32-x64.zip`（约 5.2 MB）。
+- 用户旧进程未擅自关闭；新版本在 `dist` 就绪，退出旧实例后打开即为新版。

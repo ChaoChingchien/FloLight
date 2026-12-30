@@ -18,15 +18,24 @@ var (
 	procSetWindowPosFrame       = user32.NewProc("SetWindowPos")
 )
 
-// findMainWindowHWND 查找本进程当前可见的主浮窗句柄（排除隐藏的托盘消息窗口）。
+// findMainWindowHWND 按精确窗口类名查找本进程主窗口句柄（不含托盘消息窗口，也不会误选弹出的对话框）。
 func findMainWindowHWND() uintptr {
 	pid := uint32(os.Getpid())
+	wantClass := windowClassName
 	var found uintptr
 	cb := syscall.NewCallback(func(hwnd uintptr, lparam uintptr) uintptr {
 		var wpid uint32
 		procGetWindowThreadPIDFrame.Call(hwnd, uintptr(unsafe.Pointer(&wpid)))
-		vis, _, _ := procIsWindowVisibleFrame.Call(hwnd)
-		if wpid == pid && vis != 0 {
+		if wpid != pid {
+			return 1
+		}
+		buf := make([]uint16, 64)
+		n, _, _ := procGetClassNameW.Call(hwnd, uintptr(unsafe.Pointer(&buf[0])), 64)
+		if n == 0 {
+			return 1
+		}
+		cls := syscall.UTF16ToString(buf[:n])
+		if cls == wantClass {
 			found = hwnd
 			return 0
 		}
@@ -70,4 +79,9 @@ func applyTransparentWindowFrame() {
 	// DWMWA_SYSTEMBACKDROP_TYPE (38) = DWMSBT_NONE (1)：不铺 Mica / Acrylic 的方形底色
 	backdropNone := int32(1)
 	procDwmSetAttr.Call(hwnd, 38, uintptr(unsafe.Pointer(&backdropNone)), 4)
+	// 类背景刷改成 NULL_BRUSH，避免窗口背景擦除在胶囊/卡片透明边距或 1px 底部留白处刷出方框
+	clearClassBackgroundBrush(hwnd)
+	// DWMWA_WINDOW_CORNER_PREFERENCE (33) = DWMWCP_DONOTROUND (1)：胶囊圆角由 CSS 自绘，DWM 不再二次切圆角
+	cornerDontRound := int32(1)
+	procDwmSetAttr.Call(hwnd, 33, uintptr(unsafe.Pointer(&cornerDontRound)), 4)
 }

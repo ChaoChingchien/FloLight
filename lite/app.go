@@ -18,6 +18,9 @@ import (
 
 const appVersion = "1.1.0-lite"
 
+// qaDispatchHook 仅由带 liteqa 构建标签的测试文件注入；正式构建恒为 nil。
+var qaDispatchHook func(*Backend, string, []json.RawMessage) (string, bool)
+
 // Backend is the single Go object bound to the frontend. All API calls go through Call().
 type Backend struct {
 	ctx   context.Context
@@ -35,10 +38,10 @@ type Backend struct {
 	syncLastSyncAt float64
 	syncRunning    bool
 
-	didaSyncing    bool
-	didaLastSyncAt float64
-	didaLastError  string
-	didaNeedsAuth  bool
+	didaSyncing     bool
+	didaLastSyncAt  float64
+	didaLastError   string
+	didaNeedsAuth   bool
 	didaAuthPending bool
 	didaAuthCancel  chan struct{}
 	didaAuthState   string
@@ -48,12 +51,13 @@ type Backend struct {
 	teamLastSyncAt float64
 	teamRunning    bool
 
-	dragStartX, dragStartY int
-	dragHwnd uintptr
+	dragStartX, dragStartY     int
+	dragHwnd                   uintptr
 	cursorStartX, cursorStartY int
 	resizeStartW, resizeStartH int
-	hidden bool
-	quitting bool
+	hidden                     bool
+	quitting                   bool
+	inSettings                 bool
 
 	/** 托盘窗口线程注册全局快捷键的结果，供设置页显示 */
 	hotkeyRegistered bool
@@ -87,8 +91,8 @@ func newBackend() *Backend {
 	}
 	store := NewStore(dataDir)
 	bk := &Backend{
-		store:  store,
-		focus:  M{"active": false, "endsAt": 0.0, "startedAt": 0.0, "durationMin": 0.0},
+		store:      store,
+		focus:      M{"active": false, "endsAt": 0.0, "startedAt": 0.0, "durationMin": 0.0},
 		syncStatus: "idle", teamStatus: "idle",
 	}
 	b = bk
@@ -112,9 +116,6 @@ func (a *Backend) startup(ctx context.Context) {
 		applyTransparentWindowFrame()
 	}()
 	a.restoreWindow()
-	if truthy(a.store.cfgGet("widget.collapsed")) {
-		_, _ = a.handleCollapse(true)
-	}
 	a.startTray()
 	a.startMCPIfEnabled()
 	// 启动时按配置校正开机自启项（程序被移动过也能指向最新路径）
@@ -128,64 +129,124 @@ func (a *Backend) startup(ctx context.Context) {
 	}
 	go a.backgroundLoop()
 	go a.reminderLoop()
-	go a.positionWatchLoop()
+	go a.windowStateWatchLoop()
 }
 
-// winPosTracker 判断窗口位置是否已稳定移动（原生 HTCAPTION 拖动不会回调前端 dragEnd，需要后台持久化）。
-type winPosTracker struct {
-	x, y   int
-	savedX int
-	savedY int
-	stable int
-	init   bool
+func (a *Backend) isInSettings() bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.inSettings
 }
 
-func (t *winPosTracker) tick(x, y, savedX, savedY int) (bool, int, int) {
-	if !t.init {
-		t.x, t.y, t.savedX, t.savedY = x, y, savedX, savedY
-		t.init = true
-		t.stable = 0
-		return false, x, y
-	}
-	if x != t.x || y != t.y {
-		t.x, t.y = x, y
-		t.stable = 0
-		return false, x, y
-	}
-	t.stable++
-	if t.stable >= 2 && (x != t.savedX || y != t.savedY) {
-		t.savedX, t.savedY = x, y
-		return true, x, y
-	}
-	return false, x, y
+func (a *Backend) setInSettings(v bool) {
+	a.mu.Lock()
+	a.inSettings = v
+	a.mu.Unlock()
 }
 
-func (a *Backend) positionWatchLoop() {
-	var tr winPosTracker
+// onDomReady 每次页面（浮窗或设置页）DOM 就绪后调用：补透明属性并同步 Wails 前端边缘缩放开关。
+func (a *Backend) onDomReady(ctx context.Context) {
+	applyTransparentWindowFrame()
+	if a.isInSettings() {
+		syncResizeJS(ctx, true)
+	} else {
+		syncResizeJS(ctx, !truthy(a.store.cfgGet("widget.collapsed")))
+	}
+	// Wails navigationCompleted 在调用 OnDomReady 后还会把 enableResize 设回 true，延迟再按实际状态复校一次
+	go func() {
+		time.Sleep(250 * time.Millisecond)
+		applyTransparentWindowFrame()
+		if a.isInSettings() {
+			syncResizeJS(ctx, true)
+		} else {
+			syncResizeJS(ctx, !truthy(a.store.cfgGet("widget.collapsed")))
+		}
+	}()
+	qaOnDomReady(a, ctx)
+}
+
+// readWindowSnapshot 在 store 锁内读取展开窗口几何配置。
+func (a *Backend) readWindowSnapshot() (x, y, w, h int, hasXY bool) {
+	a.store.mu.Lock()
+	defer a.store.mu.Unlock()
+	win, _ := a.store.cfg["window"].(M)
+	if win == nil {
+		return 0, 0, widgetDefaultW, widgetDefaultH, false
+	}
+	w, h = int(numf(win["width"])), int(numf(win["height"]))
+	if w == 0 {
+		w = widgetDefaultW
+	}
+	if h == 0 {
+		h = widgetDefaultH
+	}
+	if win["x"] != nil && win["y"] != nil {
+		x, y = int(numf(win["x"])), int(numf(win["y"]))
+		hasXY = true
+	}
+	return
+}
+
+func (a *Backend) saveWindowBounds(xPx, yPx, wDIP, hDIP int) {
+	a.store.mu.Lock()
+	defer a.store.mu.Unlock()
+	win, _ := a.store.cfg["window"].(M)
+	if win == nil {
+		win = M{}
+		a.store.cfg["window"] = win
+	}
+	win["x"], win["y"] = float64(xPx), float64(yPx)
+	win["width"], win["height"] = float64(wDIP), float64(hDIP)
+	delete(win, "settingsOpen")
+	a.store.saveConfigLocked()
+}
+
+// windowStateWatchLoop 持久化原生 HTCAPTION 拖动、原生边框缩放或手柄缩放后的窗口位置与尺寸。
+// 收起胶囊与设置页居中不会写入展开窗口几何，避免关掉设置页后浮窗跳到屏幕中央或位置错乱。
+func (a *Backend) windowStateWatchLoop() {
+	var tr geomTracker
 	ticker := time.NewTicker(400 * time.Millisecond)
 	defer ticker.Stop()
 	for range ticker.C {
-		if a.ctx == nil {
+		if a.ctx == nil || a.isQuitting() {
 			continue
 		}
 		hwnd := findMainWindowHWND()
 		if hwnd == 0 {
 			continue
 		}
-		x, y := windowRectPos(hwnd)
+		vis, _, _ := procIsWindowVisibleFrame.Call(hwnd)
+		curX, curY := windowRectPos(hwnd)
+		curW, curH := windowSizeDIP(hwnd)
+		collapsed := truthy(a.store.cfgGet("widget.collapsed"))
+		inSettings := a.isInSettings()
 		a.store.mu.Lock()
 		win, _ := a.store.cfg["window"].(M)
-		sx, sy := 0, 0
+		cfgX, cfgY, cfgW, cfgH := 0, 0, widgetDefaultW, widgetDefaultH
 		if win != nil {
-			sx, sy = int(numf(win["x"])), int(numf(win["y"]))
+			cfgX, cfgY = int(numf(win["x"])), int(numf(win["y"]))
+			if win["width"] != nil {
+				cfgW = int(numf(win["width"]))
+			}
+			if win["height"] != nil {
+				cfgH = int(numf(win["height"]))
+			}
+			if truthy(win["settingsOpen"]) {
+				inSettings = true
+			}
 		}
-		save, nx, ny := tr.tick(x, y, sx, sy)
-		if save {
+		savePos, saveSize := tr.observe(curX, curY, curW, curH, cfgX, cfgY, cfgW, cfgH, collapsed, inSettings, vis != 0)
+		if (savePos || saveSize) && !collapsed && !inSettings {
 			if win == nil {
-				win = M{"width": float64(364), "height": float64(560)}
+				win = M{}
 				a.store.cfg["window"] = win
 			}
-			win["x"], win["y"] = float64(nx), float64(ny)
+			if savePos {
+				win["x"], win["y"] = float64(curX), float64(curY)
+			}
+			if saveSize && curW >= widgetMinW-10 && curH >= widgetMinH-10 {
+				win["width"], win["height"] = float64(curW), float64(curH)
+			}
 			a.store.saveConfigLocked()
 		}
 		a.store.mu.Unlock()
@@ -193,18 +254,15 @@ func (a *Backend) positionWatchLoop() {
 }
 
 func (a *Backend) restoreWindow() {
-	// 启动时按 config.json 的 alwaysOnTop 决定是否置顶（不再硬编码）
 	runtime.WindowSetAlwaysOnTop(a.ctx, a.store.alwaysOnTopEnabled())
-	win, _ := a.store.cfgGet("window").(M)
-	if win == nil {
+	hwnd := findMainWindowHWND()
+	if hwnd == 0 {
 		return
 	}
-	x, y, w, h := numf(win["x"]), numf(win["y"]), numf(win["width"]), numf(win["height"])
-	if win["x"] != nil && win["y"] != nil {
-		runtime.WindowSetPosition(a.ctx, int(x), int(y))
-	}
-	if w > 0 && h > 0 {
-		runtime.WindowSetSize(a.ctx, int(w), int(h))
+	if truthy(a.store.cfgGet("widget.collapsed")) {
+		a.applyPillWindow(hwnd, false)
+	} else {
+		a.applyExpandedWindow(hwnd, false)
 	}
 }
 
@@ -425,6 +483,11 @@ func (a *Backend) requireModule(id string) error {
 }
 
 func (a *Backend) dispatch(channel string, args []json.RawMessage) (string, error) {
+	if qaDispatchHook != nil {
+		if out, handled := qaDispatchHook(a, channel, args); handled {
+			return out, nil
+		}
+	}
 	switch channel {
 	case "state:get":
 		return okJSON("state", a.store.buildState()), nil
@@ -545,6 +608,9 @@ func (a *Backend) dispatch(channel string, args []json.RawMessage) (string, erro
 		return a.handleResizeTo(numf(argAny(args, 0)), numf(argAny(args, 1))), nil
 	case "widget:resizeEnd":
 		return a.handleResizeEnd(), nil
+	case "widget:resizeNative":
+		startNativeWindowResize(findMainWindowHWND(), htBottomRight)
+		return okJSON(), nil
 
 	case "settings:open":
 		return a.handleSettingsOpen(argStr(args, 0)), nil
@@ -1025,79 +1091,95 @@ func (a *Backend) handleConfigSet(path string, value any) (string, error) {
 
 // ---------- window: collapse / drag / resize / settings ----------
 
-const (
-	pillWidth  = 204
-	pillHeight = 56
-)
+func (a *Backend) applyExpandedWindow(hwnd uintptr, fromPill bool) {
+	if hwnd == 0 || a.ctx == nil {
+		return
+	}
+	curX, curY := windowRectPos(hwnd)
+	savedX, savedY, savedW, savedH, hasXY := a.readWindowSnapshot()
+	work := monitorWorkRectPhysical(hwnd)
+	savedOnMon := false
+	if hasXY && pointOnAnyMonitor(savedX, savedY) {
+		savedOnMon = true
+		if !fromPill {
+			work = monitorWorkRectAtPoint(savedX, savedY)
+		}
+	}
+	in := geomPlanInput{
+		Scale: windowScale(hwnd), CurXPx: curX, CurYPx: curY,
+		SavedXPx: savedX, SavedYPx: savedY, HasSavedXY: hasXY, SavedOnMon: savedOnMon,
+		SavedW: savedW, SavedH: savedH, Work: work,
+	}
+	// 先用 Wails 接口更新 WM_GETMINMAXINFO 的最小/最大尺寸字段（供原生边缘缩放使用），
+	// 再用 Win32 SetWindowPos 落精确尺寸，绕开 Wails SetMinSize/SetMaxSize 内部未缩放的 MoveWindow 副作用。
+	runtime.WindowSetMinSize(a.ctx, widgetMinW, widgetMinH)
+	runtime.WindowSetMaxSize(a.ctx, widgetMaxW, widgetMaxH)
+	xPx, yPx, wDIP, hDIP := planExpandedBounds(in, fromPill)
+	setWindowBoundsDIP(hwnd, xPx, yPx, wDIP, hDIP)
+	a.saveWindowBounds(xPx, yPx, wDIP, hDIP)
+	runtime.WindowSetAlwaysOnTop(a.ctx, a.store.alwaysOnTopEnabled())
+	syncResizeJS(a.ctx, true)
+}
+
+func (a *Backend) applyPillWindow(hwnd uintptr, useCurPos bool) {
+	if hwnd == 0 || a.ctx == nil {
+		return
+	}
+	curX, curY := windowRectPos(hwnd)
+	savedX, savedY, _, _, hasXY := a.readWindowSnapshot()
+	work := monitorWorkRectPhysical(hwnd)
+	savedOnMon := false
+	if hasXY && pointOnAnyMonitor(savedX, savedY) {
+		savedOnMon = true
+		if !useCurPos {
+			work = monitorWorkRectAtPoint(savedX, savedY)
+		}
+	}
+	in := geomPlanInput{
+		Scale: windowScale(hwnd), CurXPx: curX, CurYPx: curY,
+		SavedXPx: savedX, SavedYPx: savedY, HasSavedXY: hasXY, SavedOnMon: savedOnMon,
+		Work: work,
+	}
+	xPx, yPx, wPx, hPx := planPillBounds(in, useCurPos)
+	// Windows 在 SetWindowPos 时也会查询 WM_GETMINMAXINFO 并按 PtMinTrackSize 夹取尺寸：
+	// 必须先把 Wails 的最小尺寸字段设为胶囊尺寸（204×56 DIP），SetWindowPos 才不会被夹回 300×380。
+	// Wails SetMinSize 内部那次未缩放 MoveWindow 的临时尺寸会被下一行精确 SetWindowPos 覆盖。
+	runtime.WindowSetMinSize(a.ctx, pillWidth, pillHeight)
+	setWindowBoundsPx(hwnd, xPx, yPx, wPx, hPx)
+	syncResizeJS(a.ctx, false)
+}
 
 func (a *Backend) handleCollapse(flag bool) (string, error) {
 	if a.ctx == nil {
 		return "", &appErr{"窗口尚未就绪"}
 	}
-	a.store.mu.Lock()
-	win, _ := a.store.cfg["window"].(M)
-	if win == nil {
-		win = M{"width": float64(364), "height": float64(560)}
-		a.store.cfg["window"] = win
+	hwnd := findMainWindowHWND()
+	if hwnd == 0 {
+		return "", &appErr{"窗口尚未就绪"}
 	}
-	wasCollapsed := truthy(a.store.cfg["widget"].(M)["collapsed"])
-	savedW, savedH := int(numf(win["width"])), int(numf(win["height"]))
-	savedX, hasSavedX := win["x"].(float64)
-	savedY := numf(win["y"])
-	a.store.mu.Unlock()
+	wasCollapsed := truthy(a.store.cfgGet("widget.collapsed"))
 
 	if flag {
-		// 记住展开态的位置和尺寸（先在锁外读取窗口状态，再加锁写回 cfg，避免并发 map 读写）
+		// 记住展开态的位置和尺寸（仅在之前是展开态时更新；胶囊位置与设置页尺寸不污染展开配置）
 		if !wasCollapsed {
-			x, y := runtime.WindowGetPosition(a.ctx)
-			w, h := runtime.WindowGetSize(a.ctx)
-			a.store.mu.Lock()
-			wm, _ := a.store.cfg["window"].(M)
-			if wm == nil {
-				wm = M{"width": float64(364), "height": float64(560)}
-				a.store.cfg["window"] = wm
-			}
-			if w >= 300 && h >= 380 {
-				wm["width"] = float64(w)
-				wm["height"] = float64(h)
-			}
-			wm["x"], wm["y"] = float64(x), float64(y)
-			a.store.saveConfigLocked()
-			a.store.mu.Unlock()
+			x, y := windowRectPos(hwnd)
+			w, h := windowSizeDIP(hwnd)
+			w, h = clampExpandedDIP(w, h)
+			a.saveWindowBounds(x, y, w, h)
 		}
-		// Wails 窗口默认 MinWidth=300 / MinHeight=380 会把收起尺寸 204×56 夹回去，
-		// 必须先放宽最小尺寸再缩小窗口（否则会出现“胶囊悬在大白框中间”的现象）。
-		runtime.WindowSetMinSize(a.ctx, pillWidth, pillHeight)
-		runtime.WindowSetMaxSize(a.ctx, 2400, 1600)
-		runtime.WindowSetSize(a.ctx, pillWidth, pillHeight)
-		// 收起时保持窗口位置在屏幕内
+		_ = a.store.setConfigPath("widget.collapsed", true)
+		a.applyPillWindow(hwnd, true)
 	} else {
-		w, h := savedW, savedH
-		if w < 300 {
-			w = 364
-		}
-		if h < 380 {
-			h = 560
-		}
-		runtime.WindowSetMinSize(a.ctx, 300, 380)
-		runtime.WindowSetMaxSize(a.ctx, 640, 900)
-		runtime.WindowSetSize(a.ctx, w, h)
-		if hasSavedX {
-			runtime.WindowSetPosition(a.ctx, int(savedX), int(savedY))
-		}
-	}
-	_ = a.store.setConfigPath("widget.collapsed", flag)
-	if !flag {
-		runtime.WindowSetMaxSize(a.ctx, 640, 900)
+		_ = a.store.setConfigPath("widget.collapsed", false)
+		a.applyExpandedWindow(hwnd, true)
 	}
 	a.broadcast()
 	return okJSON(), nil
 }
 
-
 var (
-	user32               = syscall.NewLazyDLL("user32.dll")
-	procGetCursorPos     = user32.NewProc("GetCursorPos")
+	user32           = syscall.NewLazyDLL("user32.dll")
+	procGetCursorPos = user32.NewProc("GetCursorPos")
 )
 
 type point struct{ X, Y int32 }
@@ -1203,75 +1285,50 @@ func (a *Backend) handleResizeEnd() string {
 }
 
 func (a *Backend) handleSettingsOpen(tab string) string {
-	// Save the widget position/size before switching the single window to the settings page.
-	if !truthy(a.store.cfgGet("widget.collapsed")) {
-		x, y := runtime.WindowGetPosition(a.ctx)
-		w, h := runtime.WindowGetSize(a.ctx)
-		a.store.mu.Lock()
-		if win, ok := a.store.cfg["window"].(M); ok {
-			if w >= 300 && h >= 380 {
-				win["width"], win["height"] = float64(w), float64(h)
-			}
-			win["x"], win["y"] = float64(x), float64(y)
-			a.store.saveConfigLocked()
-		}
-		a.store.mu.Unlock()
+	hwnd := findMainWindowHWND()
+	alreadyInSettings := a.isInSettings()
+	collapsed := truthy(a.store.cfgGet("widget.collapsed"))
+	// 只有从展开浮窗首次进入设置页才保存浮窗位置尺寸；收起态或重复切换页签不覆盖。
+	if !alreadyInSettings && !collapsed && hwnd != 0 {
+		x, y := windowRectPos(hwnd)
+		w, h := windowSizeDIP(hwnd)
+		w, h = clampExpandedDIP(w, h)
+		a.saveWindowBounds(x, y, w, h)
 	}
-	sw, sh := screenSize()
-	_ = sw
-	_ = sh
-	width, height := 1060, 760
-	sx, sy := screenSize()
-	x, y := (sx-width)/2, (sy-height)/2
-	if x < 0 {
-		x = 0
-	}
-	if y < 0 {
-		y = 0
-	}
-	// The widget is capped at 640 DIPs; lift the cap while the settings page is shown.
-	runtime.WindowSetMaxSize(a.ctx, 2400, 1600)
-	runtime.WindowSetMinSize(a.ctx, 860, 620)
-	runtime.WindowSetSize(a.ctx, width, height)
-	runtime.WindowSetPosition(a.ctx, x, y)
 	a.store.mu.Lock()
-	if win, ok := a.store.cfg["window"].(M); ok {
-		// keep expanded widget bounds for when settings closes
-		win["settingsOpen"] = true
-		a.store.saveConfigLocked()
+	win, _ := a.store.cfg["window"].(M)
+	if win == nil {
+		win = M{}
+		a.store.cfg["window"] = win
 	}
+	win["settingsOpen"] = true
+	a.store.saveConfigLocked()
 	a.store.mu.Unlock()
+	a.setInSettings(true)
+
+	work := monitorWorkRectPhysical(hwnd)
+	sc := windowScale(hwnd)
+	xPx, yPx, wPx, hPx, minWDIP, minHDIP := planSettingsBounds(sc, work)
+	// 先更新原生最小/最大尺寸字段，再用物理像素 SetWindowPos 设置精确尺寸并居中。
+	runtime.WindowSetMaxSize(a.ctx, 2400, 1600)
+	runtime.WindowSetMinSize(a.ctx, minWDIP, minHDIP)
+	setWindowBoundsPx(hwnd, xPx, yPx, wPx, hPx)
+	runtime.WindowSetAlwaysOnTop(a.ctx, a.store.alwaysOnTopEnabled())
+	syncResizeJS(a.ctx, true)
 	return okJSON()
 }
 
 func (a *Backend) handleSettingsClose() string {
-	sx, sy := screenSize()
-	_ = sx
-	_ = sy
+	// 先保持 inSettings=true 恢复窗口几何，防止监听器在恢复完成前把设置页尺寸写进展开配置。
+	a.restoreWindow()
+	a.setInSettings(false)
 	a.store.mu.Lock()
 	win, _ := a.store.cfg["window"].(M)
-	var x, y, w, h int
 	if win != nil {
-		x, y = int(numf(win["x"])), int(numf(win["y"]))
-		w, h = int(numf(win["width"])), int(numf(win["height"]))
 		delete(win, "settingsOpen")
 		a.store.saveConfigLocked()
 	}
 	a.store.mu.Unlock()
-	if w < 300 {
-		w = 364
-	}
-	if h < 380 {
-		h = 560
-	}
-	runtime.WindowSetMinSize(a.ctx, 300, 380)
-	runtime.WindowSetMaxSize(a.ctx, 640, 900)
-	runtime.WindowSetSize(a.ctx, w, h)
-	runtime.WindowSetPosition(a.ctx, x, y)
-	runtime.WindowSetAlwaysOnTop(a.ctx, a.store.alwaysOnTopEnabled())
-	if truthy(a.store.cfgGet("widget.collapsed")) {
-		_, _ = a.handleCollapse(true)
-	}
 	a.broadcast()
 	return okJSON()
 }
