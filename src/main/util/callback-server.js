@@ -26,7 +26,7 @@ function page(title, text) {
  * @param {{port:number, host?:string, path?:string, timeoutMs?:number, successText?:string}} opts
  */
 function startCallbackServer(opts = {}) {
-  const { port, host = '127.0.0.1', path = '/callback', timeoutMs = 5 * 60 * 1000, successText = '授权已完成，可以关闭此页面并回到浮签。' } = opts;
+  const { port, host = '127.0.0.1', path = '/callback', timeoutMs = 5 * 60 * 1000, successText = '授权已完成，可以关闭此页面并回到浮光。' } = opts;
   if (!port) return Promise.reject(new AppError('缺少回调端口'));
 
   return new Promise((resolveStart, rejectStart) => {
@@ -60,13 +60,13 @@ function startCallbackServer(opts = {}) {
       const state = q.get('state');
       if (err) {
         res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
-        res.end(page('授权未完成', '授权被取消或拒绝，请回到浮签重新发起授权。'));
+        res.end(page('授权未完成', '授权被取消或拒绝，请回到浮光重新发起授权。'));
         finish({ error: err, errorDescription: q.get('error_description') || err });
         return;
       }
       if (!code) {
         res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
-        res.end(page('没有拿到授权码', '请回到浮签重新发起授权，或使用手动粘贴回调地址。'));
+        res.end(page('没有拿到授权码', '请回到浮光重新发起授权，或使用手动粘贴回调地址。'));
         finish({ error: 'missing_code', errorDescription: '回调地址里没有 code 参数' });
         return;
       }

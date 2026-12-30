@@ -1,7 +1,7 @@
 {
-  "name": "浮签 FloatDo",
-  "short_name": "浮签",
-  "description": "手机端的浮签：待办与笔记，与桌面端通过 WebDAV / S3 同步",
+  "name": "浮光 FloLight",
+  "short_name": "浮光",
+  "description": "手机端的浮光：待办与笔记，与桌面端通过 WebDAV / S3 同步",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",

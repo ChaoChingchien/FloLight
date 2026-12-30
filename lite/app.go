@@ -64,7 +64,14 @@ func newBackend() *Backend {
 			home, _ := os.UserHomeDir()
 			base = filepath.Join(home, "AppData", "Roaming")
 		}
-		dataDir = filepath.Join(base, "FloatDo")
+		dataDir = filepath.Join(base, "FloLight")
+		// 从旧品牌「浮光 FloLight」迁移数据（只复制一次，跳过 WebView2 缓存）
+		oldDir := filepath.Join(base, "FloLight")
+		if _, statErr := os.Stat(dataDir); os.IsNotExist(statErr) {
+			if _, oldErr := os.Stat(oldDir); oldErr == nil {
+				copyDirFiltered(oldDir, dataDir, map[string]bool{"webview2": true, "session": true, "Cache": true})
+			}
+		}
 	}
 	store := NewStore(dataDir)
 	bk := &Backend{
@@ -546,7 +553,7 @@ func (a *Backend) handleTaskUpdate(id string, patch M) (string, error) {
 
 func (a *Backend) handleTaskDelete(id string) (string, error) {
 	if strings.HasPrefix(id, "dida:") {
-		return "", &appErr{"滴答清单的任务请在滴答清单里删除，浮签不会改动它"}
+		return "", &appErr{"滴答清单的任务请在滴答清单里删除，浮光不会改动它"}
 	}
 	if strings.HasPrefix(id, "team:") {
 		return "", &appErr{"团队派发的任务请让发布人在「设置 → 团队协作」里撤回"}
@@ -780,6 +787,9 @@ func (a *Backend) handleConfigSet(path string, value any) (string, error) {
 			a.cancelDidaAuth()
 		}
 	}
+	if path == "alwaysOnTop" && a.ctx != nil {
+		runtime.WindowSetAlwaysOnTop(a.ctx, truthy(a.store.cfgGet("alwaysOnTop")))
+	}
 	if path == "sync.provider" {
 		a.mu.Lock()
 		a.syncStatus, a.syncLastError, a.syncRunning = "idle", "", false
@@ -975,7 +985,7 @@ func screenSize() (int, int) {
 
 func (a *Backend) handleExport() (string, error) {
 	path, err := runtime.SaveFileDialog(a.ctx, runtime.SaveDialogOptions{
-		Title:           "导出浮签备份",
+		Title:           "导出浮光备份",
 		DefaultFilename: "floatdo-backup-" + todayStr() + ".json",
 		Filters:         []runtime.FileFilter{{DisplayName: "JSON", Pattern: "*.json"}},
 	})
@@ -998,7 +1008,7 @@ func (a *Backend) handleExport() (string, error) {
 
 func (a *Backend) handleImport() (string, error) {
 	path, err := runtime.OpenFileDialog(a.ctx, runtime.OpenDialogOptions{
-		Title:   "导入浮签备份",
+		Title:   "导入浮光备份",
 		Filters: []runtime.FileFilter{{DisplayName: "JSON", Pattern: "*.json"}},
 	})
 	if err != nil || path == "" {
@@ -1118,6 +1128,25 @@ func (a *Backend) scheduleTeamSync() {
 		time.Sleep(1200 * time.Millisecond)
 		_, _ = a.handleTeamSync()
 	}()
+}
+
+func copyDirFiltered(src, dst string, skip map[string]bool) {
+	entries, err := os.ReadDir(src)
+	if err != nil {
+		return
+	}
+	_ = os.MkdirAll(dst, 0o755)
+	for _, e := range entries {
+		if skip[e.Name()] {
+			continue
+		}
+		sp, dp := filepath.Join(src, e.Name()), filepath.Join(dst, e.Name())
+		if e.IsDir() {
+			copyDirFiltered(sp, dp, skip)
+		} else if data, rerr := os.ReadFile(sp); rerr == nil {
+			_ = os.WriteFile(dp, data, 0o600)
+		}
+	}
 }
 
 func fileExists(p string) bool {

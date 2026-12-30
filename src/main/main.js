@@ -492,7 +492,7 @@ function createWidget() {
     alwaysOnTop: !!store.config.alwaysOnTop,
     hasShadow: false,
     show: false,
-    title: '浮签',
+    title: '浮光',
     icon: path.join(ASSETS, 'icon.ico'),
     webPreferences: {
       preload: PRELOAD,
@@ -605,7 +605,7 @@ function hideWidget() {
   if (!trayBalloonShown && tray && process.platform === 'win32') {
     trayBalloonShown = true;
     try {
-      tray.displayBalloon({ title: '浮签仍在后台运行', content: '点击托盘里的图标可以重新显示悬浮窗。' });
+      tray.displayBalloon({ title: '浮光仍在后台运行', content: '点击托盘里的图标可以重新显示悬浮窗。' });
     } catch {
       /* ignore */
     }
@@ -641,7 +641,7 @@ function openSettings(tab) {
     minWidth: 800,
     minHeight: 580,
     show: false,
-    title: '浮签 · 设置',
+    title: '浮光 · 设置',
     icon: path.join(ASSETS, 'icon.ico'),
     backgroundColor: theme.settingsBg,
     titleBarStyle: 'hidden',
@@ -689,7 +689,7 @@ function createTray() {
   let img = nativeImage.createFromPath(path.join(ASSETS, 'tray.png'));
   if (img.isEmpty()) img = nativeImage.createFromPath(path.join(ASSETS, 'icon.png'));
   tray = new Tray(img.resize({ width: 16, height: 16 }));
-  tray.setToolTip('浮签');
+  tray.setToolTip('浮光');
   tray.on('click', () => toggleWidget());
   updateTray();
 }
@@ -702,10 +702,10 @@ function updateTray() {
   } catch {
     /* ignore */
   }
-  tray.setToolTip(count > 0 ? `浮签 · ${count} 项待办` : '浮签 · 暂无待办');
+  tray.setToolTip(count > 0 ? `浮光 · ${count} 项待办` : '浮光 · 暂无待办');
   const visible = !!(widgetWin && !widgetWin.isDestroyed() && widgetWin.isVisible());
   const menu = Menu.buildFromTemplate([
-    { label: count > 0 ? `浮签 · ${count} 项待办` : '浮签 · 暂无待办', enabled: false },
+    { label: count > 0 ? `浮光 · ${count} 项待办` : '浮光 · 暂无待办', enabled: false },
     { type: 'separator' },
     { label: visible ? '隐藏悬浮窗' : '显示悬浮窗', click: () => toggleWidget() },
     { label: store.config.widget.collapsed ? '展开悬浮窗' : '收起为计数条', click: () => { showWidget(); applyCollapsed(!store.config.widget.collapsed); } },
@@ -725,7 +725,7 @@ function updateTray() {
       },
     },
     { type: 'separator' },
-    { label: '退出浮签', click: () => app.quit() },
+    { label: '退出浮光', click: () => app.quit() },
   ]);
   tray.setContextMenu(menu);
 }
@@ -814,7 +814,7 @@ async function didaAuthorize() {
   const seq = ++didaAuthSeq;
   const server = await startCallbackServer({
     port: lp.port, host: lp.host, path: lp.path, timeoutMs: 300000,
-    successText: '滴答清单授权完成，可以关闭此页面并回到浮签。',
+    successText: '滴答清单授权完成，可以关闭此页面并回到浮光。',
   });
   if (seq !== didaAuthSeq) {
     server.close();
@@ -1166,7 +1166,7 @@ async function teamSyncNow({ manual = false } = {}) {
     let snapRemote = null;
     if (remote) {
       snapRemote = normalizeTeamSnapshot(remote);
-      if (!snapRemote) throw new AppError('团队文件格式不正确（不是浮签团队文件），已停止同步以免覆盖');
+      if (!snapRemote) throw new AppError('团队文件格式不正确（不是浮光团队文件），已停止同步以免覆盖');
     }
     const local = store.team.dispatches.map(normalizeDispatch).filter(Boolean);
     const merge = snapRemote
@@ -1333,7 +1333,7 @@ function showTaskNotification(task, now) {
   }
   if (!shown && tray) {
     try {
-      tray.displayBalloon({ title: '浮签提醒', content: String(task.title || '') });
+      tray.displayBalloon({ title: '浮光提醒', content: String(task.title || '') });
     } catch {
       /* ignore */
     }
@@ -1377,7 +1377,7 @@ async function gdriveAuthorize() {
   const seq = ++gdriveAuthSeq;
   const server = await startCallbackServer({
     port: lp.port, host: lp.host, path: lp.path, timeoutMs: 300000,
-    successText: 'Google Drive 授权完成，可以关闭此页面并回到浮签。',
+    successText: 'Google Drive 授权完成，可以关闭此页面并回到浮光。',
   });
   if (seq !== gdriveAuthSeq) {
     server.close();
@@ -1465,7 +1465,7 @@ function aiCreds() {
   const a = store.config.ai || {};
   const baseUrl = a.baseUrl || '';
   let apiKey = store.getSecret('ai.apiKey');
-  // 本机 Magpie 网关接受任意 key：用户没填时用 magpie-floatdo，方便在 Magpie 的用量里认出浮签
+  // 本机 Magpie 网关接受任意 key：用户没填时用 magpie-floatdo，方便在 Magpie 的用量里认出浮光
   if (!apiKey && isMagpieEndpoint(baseUrl)) apiKey = MAGPIE_DEFAULT_KEY;
   return { baseUrl, model: a.model, transcribeModel: a.transcribeModel || '', apiKey };
 }
@@ -1544,7 +1544,7 @@ function registerIpc() {
 
   handle('task:delete', (id) => {
     if (typeof id !== 'string') throw new AppError('任务不存在');
-    if (id.startsWith('dida:')) throw new AppError('滴答清单的任务请在滴答清单里删除，浮签不会改动它');
+    if (id.startsWith('dida:')) throw new AppError('滴答清单的任务请在滴答清单里删除，浮光不会改动它');
     if (id.startsWith('team:')) throw new AppError('团队派发的任务请让发布人在「设置 → 团队协作」里撤回');
     store.deleteTask(id);
     broadcast();
@@ -2224,7 +2224,7 @@ function registerIpc() {
   handle('data:export', async () => {
     const parent = settingsWin && settingsWin.isVisible() ? settingsWin : widgetWin;
     const res = await dialog.showSaveDialog(parent, {
-      title: '导出浮签备份',
+      title: '导出浮光备份',
       defaultPath: `floatdo-backup-${todayStr()}.json`,
       filters: [{ name: 'JSON', extensions: ['json'] }],
     });
@@ -2240,7 +2240,7 @@ function registerIpc() {
   handle('data:import', async () => {
     const parent = settingsWin && settingsWin.isVisible() ? settingsWin : widgetWin;
     const res = await dialog.showOpenDialog(parent, {
-      title: '导入浮签备份', properties: ['openFile'], filters: [{ name: 'JSON', extensions: ['json'] }],
+      title: '导入浮光备份', properties: ['openFile'], filters: [{ name: 'JSON', extensions: ['json'] }],
     });
     if (res.canceled || !res.filePaths || !res.filePaths[0]) return { ok: true, canceled: true };
     let raw;
@@ -2313,7 +2313,22 @@ function registerIpc() {
 // Boot
 // ---------------------------------------------------------------------------
 
+/** 从旧品牌数据目录（%APPDATA%\FloLight）迁移到新目录（%APPDATA%\FloLight），只在新目录不存在时复制一次。 */
+function migrateLegacyDataDir() {
+  if (process.env.FLOATDO_DATA_DIR) return;
+  try {
+    const newDir = app.getPath('userData');
+    const oldDir = path.join(app.getPath('appData'), 'FloLight');
+    if (newDir !== oldDir && !fs.existsSync(newDir) && fs.existsSync(oldDir)) {
+      fs.cpSync(oldDir, newDir, { recursive: true });
+    }
+  } catch {
+    /* 迁移失败不阻塞启动，用户仍可手动复制数据目录 */
+  }
+}
+
 async function boot() {
+  migrateLegacyDataDir();
   store = new Store(app.getPath('userData'));
   await store.load();
   runtime.dida.lastSyncAt = 0;
@@ -2388,7 +2403,7 @@ if (!app.requestSingleInstanceLock()) {
       } catch {
         /* ignore */
       }
-      dialog.showErrorBox('浮签启动失败', toMessage(err));
+      dialog.showErrorBox('浮光启动失败', toMessage(err));
       app.exit(1);
     }
   });

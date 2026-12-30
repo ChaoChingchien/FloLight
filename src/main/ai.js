@@ -10,7 +10,7 @@ const { parseDateStr, todayStr, addDays } = require('./util/dates');
 /** 本机 Magpie 网关（https://usemagpie.ai）默认地址、端口与调用标识 */
 const MAGPIE_DEFAULT_PORT = 3425;
 const MAGPIE_DEFAULT_BASE = `http://127.0.0.1:${MAGPIE_DEFAULT_PORT}/v1`;
-/** 本机 Magpie 接受任意 key，用它把浮签的调用记在 floatdo 名下（方便在 Magpie 用量里区分） */
+/** 本机 Magpie 接受任意 key，用它把浮光的调用记在 floatdo 名下（方便在 Magpie 用量里区分） */
 const MAGPIE_DEFAULT_KEY = 'magpie-floatdo';
 
 /** 常见 OpenAI 兼容服务预设（设置页用来一键填充 Base URL 与默认模型） */
@@ -287,7 +287,7 @@ async function chat({ baseUrl, apiKey, model, messages, temperature = 0.3, timeo
 // 提示词构造（纯函数）
 // ---------------------------------------------------------------------------
 
-const SYSTEM_BASE = '你是「浮签」里的 AI 工作助理，帮助用户管理待办、梳理笔记、安排工作节奏。回答使用简体中文，简洁、具体、可执行，不要空话套话，不要编造不存在的数据。';
+const SYSTEM_BASE = '你是「浮光」里的 AI 工作助理，帮助用户管理待办、梳理笔记、安排工作节奏。回答使用简体中文，简洁、具体、可执行，不要空话套话，不要编造不存在的数据。';
 
 const BRIEF_PROMPT =
   '请根据我的待办和笔记，生成一份「今日工作简报」：\n1) 今天最该先做的 3 件事（各用一句话说明理由）；\n2) 逾期或临期的风险；\n3) 一条时间安排建议。\n用简短的 Markdown 列表输出，总字数控制在 260 字以内。';

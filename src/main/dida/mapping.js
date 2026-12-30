@@ -5,7 +5,7 @@ const { parseDidaDate, pad2, isDateStr, toDateStr } = require('../util/dates');
 const PRIORITY_MAP = { 0: 0, 1: 1, 3: 2, 5: 3 };
 
 /**
- * Convert a raw Dida/TickTick task into FloatDo's mirror shape.
+ * Convert a raw Dida/TickTick task into FloLight's mirror shape.
  * @param {object} raw
  * @param {{id:string, name:string, color?:string, realId?:string}} list
  */

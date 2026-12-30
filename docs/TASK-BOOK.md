@@ -1,4 +1,4 @@
-# 浮签 FloatDo · 结构化任务书与验收记录
+# 浮光 FloLight · 结构化任务书与验收记录
 
 | 项目 | 内容 |
 |---|---|
@@ -15,7 +15,7 @@
 
 ## 一、任务目标
 
-把「浮签 FloatDo」交付为可长期常驻桌面的**个人与科室工作台**，并让每一项能力都能被独立验证：
+把「浮光 FloLight」交付为可长期常驻桌面的**个人与科室工作台**，并让每一项能力都能被独立验证：
 
 1. **悬浮待办窗**：无边框透明、始终置顶、不占任务栏，可拖动缩放、位置记忆，收起为 204×56 计数条。
 2. **滴答清单集成**：任务直接浮在桌面、勾选完成回写滴答；支持「API 口令直接登录」与 OAuth 两种方式。
@@ -26,7 +26,7 @@
 7. **录音 → 转写 → 会议纪要 → 任务布置**：上传录音走 `/audio/transcriptions` 转写，产出摘要 / 决定 / 带负责人、截止日期、优先级的行动项，可一键加入待办、复制派发清单、派发到团队。
 8. **团队协作**：同事接入同一份共享团队文件 `floatdo-team.json`，互相发布派发任务、勾选完成自动回执，不需要服务器。
 9. **模块化按需激活**：基础模块默认开、扩展模块默认关；**不想要的模块关掉后，入口、视图、按钮、后台调度与 IPC 一起消失，数据保留**。
-10. **安卓端**：手机端 PWA + Capacitor 8 安卓壳，一条命令 `npm run android` 产出可安装的 `dist/FloatDo-android-debug.apk`。
+10. **安卓端**：手机端 PWA + Capacitor 8 安卓壳，一条命令 `npm run android` 产出可安装的 `dist/FloLight-android-debug.apk`。
 11. **工程化交付**：README / 安卓说明 / 同类调研 / 参考项目、测试、CI、GitHub 公开仓库。
 
 ---
@@ -46,7 +46,7 @@
 | 录音纪要 | 音频选择（mp3 / m4a / wav / ogg / webm / mp4 ≤ 24MB）或粘贴会议文字；转写；纪要 JSON（标题 / 摘要 / 决定 / 行动项）；负责人识别；加入待办（`@负责人`）；复制派发清单；派发到团队 |
 | 团队协作 | `floatdo-team.json` 复用文件夹 / WebDAV / S3；派发（负责人 / 截止 / 优先级）；接收方浮窗显示「来自 某某」；完成后回执；撤回；团队测试与同步状态 |
 | 模块化 | 注册表 `src/main/modules.js`；设置页「模块」页；基础模块 5 个（滴答 / 同步 / AI / 笔记 / 团队）默认开；扩展模块 4 个（专注计时 / 习惯打卡 / 重复任务 / 四象限矩阵）默认关；关闭后 `requireModule` 拦截 IPC、后台定时器跳过、浮窗标签 / 设置导航隐藏、数据保留 |
-| 手机 / 安卓 | `mobile/`（原生 HTML/CSS/JS，PWA 可离线）；`android/`（Capacitor 8.7.2、@capacitor/app 返回键、CapacitorHttp、明文 HTTP、浮签图标 / 启动图）；`scripts/build-android.js` 一键出包；`docs/ANDROID.md` |
+| 手机 / 安卓 | `mobile/`（原生 HTML/CSS/JS，PWA 可离线）；`android/`（Capacitor 8.7.2、@capacitor/app 返回键、CapacitorHttp、明文 HTTP、浮光图标 / 启动图）；`scripts/build-android.js` 一键出包；`docs/ANDROID.md` |
 | 交付 | 107 个自动化用例；桌面端 / 移动端 QA 日志与 23 张截图；README / ANDROID / FEATURES / REFERENCES / TASK-BOOK；LICENSE；GitHub Actions 跑测试；GitHub 仓库 |
 
 ### 2.2 不在范围（明确排除）
@@ -66,7 +66,7 @@
 | D1 | 桌面工作台源码（主进程 / preload / 浮窗 / 设置页） | `src/` | P0 | ✅ 已交付 |
 | D2 | 界面截图 23 张 | `docs/screenshots/` | P1 | ✅ 已交付 |
 | D3 | 安卓原生工程 + 构建 / 图标脚本 | `android/`（48 个版本控制文件）、`scripts/build-android.js`、`scripts/make_android_icons.py` | P0 | ✅ 已交付 |
-| D4 | 安卓 APK（3.96 MB，debug 签名） | `dist/FloatDo-android-debug.apk`（不入库，可重建） | P0 | ✅ 已生成并校验 |
+| D4 | 安卓 APK（3.96 MB，debug 签名） | `dist/FloLight-android-debug.apk`（不入库，可重建） | P0 | ✅ 已生成并校验 |
 | D5 | 手机端 PWA 源码 | `mobile/` | P0 | ✅ 已交付 |
 | D6 | 自动化测试（15 个文件、107 个用例） | `test/` | P0 | ✅ 107/107 通过 |
 | D7 | 文档、协议、CI | `README.md`、`docs/ANDROID.md`、`docs/FEATURES.md`、`docs/REFERENCES.md`、`docs/TASK-BOOK.md`、`LICENSE`、`.github/workflows/test.yml` | P1 | ✅ 已交付 |
@@ -210,7 +210,7 @@
 |---|---|---|---|
 | **CP-AN1** mobile/ 纯前端 + `mobile_core` 单测通过；SW 网络优先；APK 内嵌资源与源码哈希一致 | ✅ passed | **修复隐患**：Capacitor 壳内 origin 为 `https://localhost`，SW cache-first 会把升级后的 APK 卡在旧版 → 壳内不注册 SW；PWA 的 `sw.js` 改为网络优先（CACHE v2）。 | `npm-test.txt` 含 `mobile_core.test.js` 通过；`mobile/sw.js` `CACHE='floatdo-mobile-v2'` 网络优先；`android-apk.txt` 5/5 `MATCH`（app.js / core.js / index.html / mobile.css / manifest.webmanifest） |
 | **CP-AN2** Capacitor 8 原生工程入库；@capacitor/app 返回键、CapacitorHttp、明文 HTTP、图标 / 启动图、`npm run android` | ✅ passed | 无。 | `git ls-files android` = 48；`android-apk.txt`：`usesCleartextTraffic=true`、内嵌 `capacitor.config.json` `cleartext:true / CapacitorHttp.enabled:true`、`capacitor.plugins.json` 注册 `@capacitor/app`；`scripts/build-android.js`、`scripts/make_android_icons.py`、`ic_launcher_fg.xml` 在库；`docs/ANDROID.md` |
-| **CP-AN3** APK 构建成功并静态校验（包名 / 应用名 / targetSdk / 权限 / 签名可装） | ✅ passed | **构建时遇到**：`npm run android` 首次增量构建报 Gradle `Cannot snapshot ... mergeDebugResources ... not a regular file` → 删除 `android/app/build/intermediates/incremental/debug/mergeDebugResources` 后重跑成功；已写入 `docs/ANDROID.md`「常见构建问题」。 | `android-build4.txt`：`BUILD SUCCESSFUL in 27s`、APK 3.96 MB、`exit=0`；`android-apk.txt` `aapt2 badging`：`cn.floatdo.mobile` / label `浮签` / targetSdk 36 / INTERNET；`dist/FloatDo-android-debug.apk` sha256 `7c871d93…ff510` |
+| **CP-AN3** APK 构建成功并静态校验（包名 / 应用名 / targetSdk / 权限 / 签名可装） | ✅ passed | **构建时遇到**：`npm run android` 首次增量构建报 Gradle `Cannot snapshot ... mergeDebugResources ... not a regular file` → 删除 `android/app/build/intermediates/incremental/debug/mergeDebugResources` 后重跑成功；已写入 `docs/ANDROID.md`「常见构建问题」。 | `android-build4.txt`：`BUILD SUCCESSFUL in 27s`、APK 3.96 MB、`exit=0`；`android-apk.txt` `aapt2 badging`：`cn.floatdo.mobile` / label `浮光` / targetSdk 36 / INTERNET；`dist/FloLight-android-debug.apk` sha256 `7c871d93…ff510` |
 | **CP-AN4** 手机尺寸窗口重跑：跨年日期、分组、完成、优先级、笔记自动保存 / 置顶、WebDAV 测试 → 上传 → 合并 → 3.5s 自动同步 | ✅ passed | 无新增问题（本次 2026-12-31 00:04 重新实测）。 | `.workbuddy/audit/evidence/mobile-e2e.txt` 步骤 1-6：`due 2026-12-31 / null / 2027-01-01`、`groups [今天1, 明天1, 无日期1]`、`task pri-2`、`已保存 00:04`、`连接成功：WebDAV 可读写`、`已上传本地改动`、`已合并云端改动`、`localCount:5, msSinceLastSync:1966, lastError:""`，云端 5 待办 2 笔记 |
 
 ### N11-delivery（P0 · 测试、文档与发布）
@@ -292,7 +292,7 @@
 - [x] 团队协作：同事接入共享团队文件、互相派发、完成回执、撤回
 - [x] 模块化按需激活：基础 5 个默认开、扩展 4 个（专注 / 习惯 / 重复 / 矩阵）默认关；关闭即隐藏、数据保留
 - [x] Ollama 已关闭，不再被自动拉起
-- [x] 安卓端：Capacitor 8 原生工程、`npm run android`、`dist/FloatDo-android-debug.apk`（3.96 MB）、手机尺寸窗口全流程实测
+- [x] 安卓端：Capacitor 8 原生工程、`npm run android`、`dist/FloLight-android-debug.apk`（3.96 MB）、手机尺寸窗口全流程实测
 - [x] 测试 107/107 通过；README / ANDROID / FEATURES / REFERENCES / TASK-BOOK / LICENSE / CI / 23 张截图
 - [x] GitHub 公开仓库已推送，工作区干净
 - [x] 验收档案（合同 / 任务图 / 检查点链 / 证据台账 / 验证报告 / 运行清单）全部通过技能脚本校验
@@ -302,7 +302,7 @@
 ```bash
 cd floatdo
 npm test                                  # 107 个用例
-npm run android                           # 重新同步 mobile/ 并构建 APK → dist/FloatDo-android-debug.apk
+npm run android                           # 重新同步 mobile/ 并构建 APK → dist/FloLight-android-debug.apk
 
 # 质量门校验（技能自带脚本）
 SKILL="C:/Users/Admin/.workbuddy/skills/general-task-workflow/scripts"

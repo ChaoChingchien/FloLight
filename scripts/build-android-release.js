@@ -5,7 +5,7 @@
  *   1. npx cap sync android
  *   2. gradlew assembleRelease (unsigned, minify 关闭的 Capacitor release 构建)
  *   3. zipalign + apksigner（本机 keystore：.workbuddy/keystore/floatdo-release.jks）
- *   4. 输出 dist/FloatDo-android-release.apk
+ *   4. 输出 dist/FloLight-android-release.apk
  *
  * 用法：
  *   npm run android:release
@@ -25,7 +25,7 @@ const KEY_DIR = path.join(ROOT, '.workbuddy', 'keystore');
 const KEYSTORE = process.env.FLOATDO_KS || path.join(KEY_DIR, 'floatdo-release.jks');
 const KS_PASS = process.env.FLOATDO_KS_PASS || 'floatdo2026';
 const KEY_ALIAS = process.env.FLOATDO_KEY_ALIAS || 'floatdo';
-const OUT_APK = path.join(ROOT, 'dist', 'FloatDo-android-release.apk');
+const OUT_APK = path.join(ROOT, 'dist', 'FloLight-android-release.apk');
 
 function firstExisting(list) {
   return list.find((p) => p && fs.existsSync(p)) || '';
@@ -107,11 +107,11 @@ function main() {
     run(keytool, [
       '-genkeypair', '-keystore', KEYSTORE, '-storepass', KS_PASS, '-keypass', KS_PASS, '-alias', KEY_ALIAS,
       '-keyalg', 'RSA', '-keysize', '2048', '-validity', '10000',
-      '-dname', 'CN=FloatDo, OU=FloatDo, O=FloatDo, L=Local, ST=Local, C=CN',
+      '-dname', 'CN=FloLight, OU=FloLight, O=FloLight, L=Local, ST=Local, C=CN',
     ], { env });
     fs.writeFileSync(
       path.join(path.dirname(KEYSTORE), 'README.txt'),
-      `FloatDo Android 发布签名密钥（仅保存在本机，切勿提交到仓库或删除）\nkeystore: ${path.basename(KEYSTORE)}\nalias: ${KEY_ALIAS}\nstorepass / keypass: ${KS_PASS}\n以后升级 App 必须用同一个 keystore 签名；删掉或更换后需先卸载旧版再安装。\n`,
+      `FloLight Android 发布签名密钥（仅保存在本机，切勿提交到仓库或删除）\nkeystore: ${path.basename(KEYSTORE)}\nalias: ${KEY_ALIAS}\nstorepass / keypass: ${KS_PASS}\n以后升级 App 必须用同一个 keystore 签名；删掉或更换后需先卸载旧版再安装。\n`,
       'utf8',
     );
   }
@@ -148,7 +148,7 @@ function main() {
   run(exe('apksigner'), ['verify', '--print-certs', OUT_APK], { env });
   const mb = (fs.statSync(OUT_APK).size / 1024 / 1024).toFixed(2);
   console.log(`\n[build-android-release] 已签名 APK：${OUT_APK} (${mb} MB)`);
-  console.log('[build-android-release] 安装：adb install -r dist/FloatDo-android-release.apk，或把 APK 发到手机点击安装。');
+  console.log('[build-android-release] 安装：adb install -r dist/FloLight-android-release.apk，或把 APK 发到手机点击安装。');
   console.log(`[build-android-release] 签名密钥：${KEYSTORE}（请备份；以后升级必须用同一 keystore）`);
 }
 

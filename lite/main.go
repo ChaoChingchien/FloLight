@@ -34,7 +34,7 @@ func main() {
 	_ = os.MkdirAll(webviewData, 0o755)
 
 	err = wails.Run(&options.App{
-		Title:            "浮签",
+		Title:            "浮光",
 		Width:            width,
 		Height:           height,
 		MinWidth:         300,

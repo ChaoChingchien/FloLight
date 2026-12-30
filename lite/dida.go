@@ -637,10 +637,10 @@ func (a *Backend) handleDidaAuthorize() (string, error) {
 				w.Header().Set("Content-Type", "text/html; charset=utf-8")
 				if code == "" || st != state {
 					w.WriteHeader(400)
-					_, _ = w.Write([]byte("<h3>浮签：授权失败或已取消，可以关闭此页面。</h3>"))
+					_, _ = w.Write([]byte("<h3>浮光：授权失败或已取消，可以关闭此页面。</h3>"))
 					return
 				}
-				_, _ = w.Write([]byte("<h3>浮签已收到授权，可以关闭此页面回到浮签。</h3>"))
+				_, _ = w.Write([]byte("<h3>浮光已收到授权，可以关闭此页面回到浮光。</h3>"))
 				go func() {
 					defer srv.Close()
 					a.finishDidaOAuth(code)

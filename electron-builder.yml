@@ -1,6 +1,6 @@
 appId: cn.floatdo.desktop
-productName: FloatDo
-copyright: Copyright © 2026 FloatDo
+productName: FloLight
+copyright: Copyright © 2026 FloLight
 directories:
   output: dist/desktop
   buildResources: assets
@@ -28,7 +28,7 @@ nsis:
   allowToChangeInstallationDirectory: true
   createDesktopShortcut: true
   createStartMenuShortcut: true
-  shortcutName: 浮签
-  uninstallDisplayName: 浮签 FloatDo
-  artifactName: FloatDo-Setup-${version}.${ext}
+  shortcutName: 浮光
+  uninstallDisplayName: 浮光 FloLight
+  artifactName: FloLight-Setup-${version}.${ext}
   deleteAppDataOnUninstall: false

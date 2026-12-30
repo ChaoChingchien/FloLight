@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; script-src 'self'" />
-  <title>浮签 · 设置</title>
+  <title>浮光 · 设置</title>
   <link rel="stylesheet" href="settings.css" />
 </head>
 <body>
@@ -13,7 +13,7 @@
         <span class="brand-logo" aria-hidden="true">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
         </span>
-        <span class="brand-text"><b>浮签</b><span>FLOATDO</span></span>
+        <span class="brand-text"><b>浮光</b><span>FLOLIGHT</span></span>
       </div>
       <nav class="nav" id="nav" aria-label="设置分类">
         <button class="nav-item" data-tab="general">
@@ -132,7 +132,7 @@
             <div class="row">
               <div class="row-main">
                 <div class="row-label">开机自动启动</div>
-                <div class="row-hint">登录 Windows 后自动运行浮签，静默待在托盘和桌面上</div>
+                <div class="row-hint">登录 Windows 后自动运行浮光，静默待在托盘和桌面上</div>
               </div>
               <div class="row-ctl"><label class="switch"><input type="checkbox" id="tgAutoLaunch" /><span class="track"></span></label></div>
             </div>
@@ -170,7 +170,7 @@
           <!-- 方式一：API 口令直接登录（推荐，免申请应用） -->
           <div class="card" id="didaTokenCard">
             <h2 class="card-title">方式一：用 API 口令直接登录 <span class="field-hint text-ok" style="font-weight:500">推荐 · 不用申请开发者应用</span></h2>
-            <p class="card-desc">在滴答清单网页版「头像 → 设置 → 账户与安全 → API 口令」创建一个口令，粘贴到这里就能直接连上，浮签会用你的账号拉取清单和未完成任务。</p>
+            <p class="card-desc">在滴答清单网页版「头像 → 设置 → 账户与安全 → API 口令」创建一个口令，粘贴到这里就能直接连上，浮光会用你的账号拉取清单和未完成任务。</p>
             <div class="field">
               <label class="field-label" for="didaToken">API 口令</label>
               <input class="input mono" id="didaToken" type="password" placeholder="粘贴从滴答清单网页版复制的 API 口令" autocomplete="off" spellcheck="false" />
@@ -186,7 +186,7 @@
               <ol class="steps">
                 <li>点上面的「打开滴答清单网页版」（或自己打开 <span class="mono">dida365.com</span> / <span class="mono">ticktick.com</span>）并登录。</li>
                 <li>点右上角头像 → <b>设置</b> → <b>账户与安全</b>，找到 <b>API 口令</b>，创建并复制。</li>
-                <li>回到这里粘贴口令，点「用口令直接登录」，浮签会立刻验证并拉取任务。</li>
+                <li>回到这里粘贴口令，点「用口令直接登录」，浮光会立刻验证并拉取任务。</li>
               </ol>
               <div class="field-hint" style="margin-top:10px">口令只保存在这台电脑上（系统加密存储），和 OAuth 授权一样只能读取任务、把浮窗里勾选的任务标记完成；在网页版重新生成或撤销后旧口令会失效，回来换一个即可。国际版 TickTick 在「设置 → Account → API Token」里生成。</div>
             </details>
@@ -195,7 +195,7 @@
           <div class="banner info" id="didaAuthBanner" hidden>
             <div class="row-main">
               <strong class="banner-title">请在浏览器中完成滴答清单授权</strong>
-              <div>授权页面已打开，登录并点「同意」后会自动回到浮签（等待最长 5 分钟）。如果浏览器没有弹出，可以复制或重新打开授权链接。</div>
+              <div>授权页面已打开，登录并点「同意」后会自动回到浮光（等待最长 5 分钟）。如果浏览器没有弹出，可以复制或重新打开授权链接。</div>
               <div class="btn-row" style="margin-top:8px">
                 <button class="btn btn-ghost btn-sm" id="btnDidaCopyUrl">复制授权链接</button>
                 <button class="btn btn-ghost btn-sm" id="btnDidaOpenUrl">重新打开授权页</button>
@@ -241,12 +241,12 @@
               <summary>怎么获取 Client ID 和 Secret？（3 分钟）</summary>
               <ol class="steps">
                 <li>打开滴答清单开发者中心：<span class="mono" id="didaDevUrl"></span>，用你的滴答清单账号登录。</li>
-                <li>进入「Manage Apps / 应用管理」，新建一个应用（Create App），名称随意，比如 <b>FloatDo</b>。</li>
+                <li>进入「Manage Apps / 应用管理」，新建一个应用（Create App），名称随意，比如 <b>FloLight</b>。</li>
                 <li>应用的 <b>Redirect URL</b> 填：<span class="mono" id="didaRedirectEcho"></span></li>
                 <li>创建后复制 <b>Client ID</b> 和 <b>Client Secret</b>，粘贴到上面，点「保存并授权」。</li>
-                <li>浏览器会打开滴答清单授权页，登录并同意授权；看到「授权成功」后回到浮签，任务会自动拉取。</li>
+                <li>浏览器会打开滴答清单授权页，登录并同意授权；看到「授权成功」后回到浮光，任务会自动拉取。</li>
               </ol>
-              <div class="field-hint" style="margin-top:10px">官方访问令牌有效期约 180 天；到期或失效时浮签会提示你重新授权。授权只用于读取任务和把你在浮窗里勾选的任务标记完成，不会删除或修改其他内容。</div>
+              <div class="field-hint" style="margin-top:10px">官方访问令牌有效期约 180 天；到期或失效时浮光会提示你重新授权。授权只用于读取任务和把你在浮窗里勾选的任务标记完成，不会删除或修改其他内容。</div>
             </details>
 
             <details class="fold" id="didaPasteFold">
@@ -279,7 +279,7 @@
             <div class="row">
               <div class="row-main">
                 <div class="row-label">在浮窗里完成任务</div>
-                <div class="row-hint">勾选滴答清单的任务时，浮签会调用滴答清单接口把它标记为已完成。改标题、删除、改清单请回滴答清单操作；浮窗里的本地待办不受影响，可以随意编辑。</div>
+                <div class="row-hint">勾选滴答清单的任务时，浮光会调用滴答清单接口把它标记为已完成。改标题、删除、改清单请回滴答清单操作；浮窗里的本地待办不受影响，可以随意编辑。</div>
               </div>
             </div>
           </div>
@@ -358,7 +358,7 @@
         <section class="page" data-page="sync" hidden>
           <div class="card">
             <h2 class="card-title">选择同步方式</h2>
-            <p class="card-desc">浮签把本地待办保存成一个 <span class="mono">floatdo-sync.json</span> 文件，通过你选的存储在多台电脑之间合并。滴答清单本身就是云端数据，不需要靠这里同步。</p>
+            <p class="card-desc">浮光把本地待办保存成一个 <span class="mono">floatdo-sync.json</span> 文件，通过你选的存储在多台电脑之间合并。滴答清单本身就是云端数据，不需要靠这里同步。</p>
             <div class="providers" id="providers" role="radiogroup" aria-label="同步方式">
               <button class="provider" data-provider="off" role="radio">
                 <span class="radio"></span>
@@ -389,7 +389,7 @@
             <div class="field">
               <label class="field-label" for="folderDir">同步文件夹</label>
               <div class="input-row">
-                <input class="input" id="folderDir" placeholder="例如 D:\Google Drive\我的云端硬盘\FloatDo" spellcheck="false" />
+                <input class="input" id="folderDir" placeholder="例如 D:\Google Drive\我的云端硬盘\FloLight" spellcheck="false" />
                 <button class="btn btn-ghost" id="btnFolderPick">选择文件夹…</button>
               </div>
               <div class="field-hint">选一个由网盘客户端同步的文件夹（没有就新建一个）。如果装了 Google Drive 桌面版，直接选它下面的文件夹即可，无需配置 Google Cloud。同步文件会写在里面的 <span class="mono">floatdo-sync.json</span>。</div>
@@ -420,7 +420,7 @@
             <div class="field">
               <label class="field-label" for="davPath">远程文件路径</label>
               <input class="input mono" id="davPath" placeholder="/home/floatdo/floatdo-sync.json" spellcheck="false" autocomplete="off" />
-              <div class="field-hint">群晖 WebDAV 的根目录对应共享文件夹：<span class="mono">/home/floatdo/floatdo-sync.json</span> 表示 homes 共享里你的 home 目录下的 floatdo 文件夹。不存在的目录浮签会尝试自动创建（有的 NAS 需要在 File Station 里先建好）。</div>
+              <div class="field-hint">群晖 WebDAV 的根目录对应共享文件夹：<span class="mono">/home/floatdo/floatdo-sync.json</span> 表示 homes 共享里你的 home 目录下的 floatdo 文件夹。不存在的目录浮光会尝试自动创建（有的 NAS 需要在 File Station 里先建好）。</div>
             </div>
             <div class="row">
               <div class="row-main">
@@ -533,7 +533,7 @@
                 <li>在「凭据 → 创建凭据 → OAuth 客户端 ID」里，应用类型选 <b>桌面应用</b>，创建后把 Client ID 和 Client Secret 填到上面。</li>
                 <li>点「保存并授权」，在浏览器里登录并同意；页面显示成功即完成。同步文件 <span class="mono">floatdo-sync.json</span> 会出现在你的 Google Drive 根目录。</li>
               </ol>
-              <div class="field-hint" style="margin-top:10px">浮签只申请 <span class="mono">drive.file</span> 权限，只能看到它自己创建的文件。</div>
+              <div class="field-hint" style="margin-top:10px">浮光只申请 <span class="mono">drive.file</span> 权限，只能看到它自己创建的文件。</div>
             </details>
           </div>
 
@@ -564,7 +564,7 @@
             </div>
             <div class="btn-row">
               <button class="btn btn-primary" id="btnSyncNow">立即同步</button>
-              <span class="field-hint">多台电脑各自修改时按任务「最后修改时间」逐条合并，不会整份覆盖。只同步浮签本地待办；不同步滴答清单镜像。</span>
+              <span class="field-hint">多台电脑各自修改时按任务「最后修改时间」逐条合并，不会整份覆盖。只同步浮光本地待办；不同步滴答清单镜像。</span>
             </div>
           </div>
         </section>
@@ -652,7 +652,7 @@
         <!-- ============================ AI 助手 ============================ -->
         <section class="page" data-page="ai" hidden>
           <div class="banner info">
-            <div>浮签的 AI 能力由<strong>你自己的大模型服务</strong>驱动：请求从这台电脑直接发往下面填写的接口地址，不经过任何中转（浮签没有服务器）。API Key 使用系统加密存储保存在本机。任何兼容 OpenAI <span class="mono">/chat/completions</span> 的服务都能用。装了 <b>Magpie</b>？选「Magpie」预设，浮签会自动连上本机网关并拉取模型列表（含语音转写模型）。</div>
+            <div>浮光的 AI 能力由<strong>你自己的大模型服务</strong>驱动：请求从这台电脑直接发往下面填写的接口地址，不经过任何中转（浮光没有服务器）。API Key 使用系统加密存储保存在本机。任何兼容 OpenAI <span class="mono">/chat/completions</span> 的服务都能用。装了 <b>Magpie</b>？选「Magpie」预设，浮光会自动连上本机网关并拉取模型列表（含语音转写模型）。</div>
           </div>
 
           <div class="banner info" id="magpieBanner" hidden>
@@ -722,7 +722,7 @@
         <!-- ============================ 模块 ============================ -->
         <section class="page" data-page="modules" hidden>
           <div class="banner info">
-            <div>浮签只把「待办」当核心，其它能力都是<strong>按需激活的模块</strong>：不想要的关掉就行——对应的入口、视图、按钮和后台调度会一起消失，就像没装过一样。数据不会丢，重新打开就回来。</div>
+            <div>浮光只把「待办」当核心，其它能力都是<strong>按需激活的模块</strong>：不想要的关掉就行——对应的入口、视图、按钮和后台调度会一起消失，就像没装过一样。数据不会丢，重新打开就回来。</div>
           </div>
 
           <div class="card">
@@ -733,7 +733,7 @@
 
           <div class="card">
             <h2 class="card-title">扩展模块 <span class="field-hint text-ok" style="font-weight:500">默认不装 · 按需激活</span></h2>
-            <p class="card-desc">专注计时、习惯打卡这些「别人家 App 有」的功能，浮签默认<strong>不装</strong>；想要哪个就打开哪个，浮窗标题栏会多出对应的小标签。</p>
+            <p class="card-desc">专注计时、习惯打卡这些「别人家 App 有」的功能，浮光默认<strong>不装</strong>；想要哪个就打开哪个，浮窗标题栏会多出对应的小标签。</p>
             <div class="module-list" id="moduleListExt"></div>
           </div>
         </section>
@@ -772,10 +772,10 @@
           </div>
 
           <div class="card">
-            <h2 class="card-title">关于浮签</h2>
+            <h2 class="card-title">关于浮光</h2>
             <div class="row">
               <div class="row-main">
-                <div class="row-label">FloatDo <span id="aboutVersion" class="field-hint"></span></div>
+                <div class="row-label">FloLight <span id="aboutVersion" class="field-hint"></span></div>
                 <div class="row-hint">常驻桌面的工作待办悬浮窗。数据优先保存在本机，云同步可选、可关。</div>
               </div>
             </div>
@@ -791,10 +791,10 @@
             </div>
             <div class="row">
               <div class="row-main">
-                <div class="row-label">退出浮签</div>
+                <div class="row-label">退出浮光</div>
                 <div class="row-hint">完全退出程序（托盘图标也会消失）。平时点浮窗的 × 只是隐藏到托盘。</div>
               </div>
-              <div class="row-ctl"><button class="btn btn-danger btn-sm" id="btnQuit">退出浮签</button></div>
+              <div class="row-ctl"><button class="btn btn-danger btn-sm" id="btnQuit">退出浮光</button></div>
             </div>
           </div>
         </section>

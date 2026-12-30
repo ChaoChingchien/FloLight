@@ -1,11 +1,13 @@
-# 浮签 FloatDo
+# 浮光 FloLight
 
 > 常驻桌面的悬浮**工作台**：待办、笔记、AI 助手三合一。把**滴答清单**里属于工作的待办直接浮在桌面上，顺手勾掉；随手记笔记；把会议录音转成纪要、拆成待办并标好负责人；本地内容还能通过**同步文件夹 / 群晖 WebDAV / S3 / Google Drive** 在两台电脑与手机 / 平板之间同步。
 
 打开滴答清单、等它加载、再点进清单……工作里真正要紧的待办往往就差这一下，于是就想干脆把它贴在桌面上。
-浮签是一个 Windows 桌面悬浮小窗，无边框、始终置顶、不占任务栏，收起后只剩一条 204×56 的计数条；提供两种桌面壳：**Electron 完整版**（功能最全）与 **Go + Wails 轻量版**（单文件 EXE 约 13 MB，同一个界面与数据，见 [docs/LITE.md](docs/LITE.md)）。手机 / 平板端是同一套数据模型的 PWA + Capacitor 安卓壳，**安卓 APK 已可用一条命令构建**（`npm run android`，见 [docs/ANDROID.md](docs/ANDROID.md)）。
+浮光是一个 Windows 桌面悬浮小窗，无边框、始终置顶、不占任务栏，收起后只剩一条 204×56 的计数条；提供两种桌面壳：**Electron 完整版**（功能最全）与 **Go + Wails 轻量版**（单文件 EXE 约 13 MB，同一个界面与数据，见 [docs/LITE.md](docs/LITE.md)）。手机 / 平板端是同一套数据模型的 PWA + Capacitor 安卓壳，**安卓 APK 已可用一条命令构建**（`npm run android`，见 [docs/ANDROID.md](docs/ANDROID.md)）。
 
-![浮窗主界面](docs/screenshots/widget-light.png)
+> **关于名称**：本项目原名「浮签 FloatDo」，现已更名为**浮光 FloLight**（浮光跃金，取"浮在桌面上的一点时光"之意）。为不破坏已有数据与同步文件，内部标识保留不变：环境变量 `FLOATDO_DATA_DIR`、同步文件 `floatdo-sync.json` / `floatdo-team.json`、前端桥 `window.floatdo`、桌面 appId `cn.floatdo.desktop`、安卓包名 `cn.floatdo.mobile`；首次启动会把旧数据目录 `%APPDATA%\FloatDo` 自动复制到 `%APPDATA%\FloLight`。
+
+![浮光 FloLight 浮窗](docs/screenshots/flolight-tasks.png)
 
 | 收起成计数条 | 工作筛选（实时预览） |
 |---|---|
@@ -25,13 +27,13 @@
   - **任务拆解**：把最紧急（或指定）的任务拆成 3~6 个可执行步骤，勾选后一键加入待办；
   - **笔记整理**：在笔记编辑器点「AI 整理」，把随手记的内容整理成带摘要和待办要点的 Markdown 并另存为新笔记；
   - **自由提问**：直接问「今天先做什么」，回复可复制或一键存为笔记。
-- **录音 → 转写 → 纪要 → 任务布置**：在「AI → 录音纪要」里选一段会议 / 通话录音（mp3 / m4a / wav / ogg / webm / mp4，≤ 24 MB），或直接粘贴会议文字。浮签调用 OpenAI 兼容的 `/audio/transcriptions` 转写（whisper-1 / gpt-4o-mini-transcribe / Groq whisper 等），再由大模型整理出**摘要、决定、行动项**；每条行动项带**负责人**与截止日期，勾选后一键加入待办（自动带上 @负责人，随同步带到其它设备），也可以「复制派发清单」直接发给同事。
+- **录音 → 转写 → 纪要 → 任务布置**：在「AI → 录音纪要」里选一段会议 / 通话录音（mp3 / m4a / wav / ogg / webm / mp4，≤ 24 MB），或直接粘贴会议文字。浮光调用 OpenAI 兼容的 `/audio/transcriptions` 转写（whisper-1 / gpt-4o-mini-transcribe / Groq whisper 等），再由大模型整理出**摘要、决定、行动项**；每条行动项带**负责人**与截止日期，勾选后一键加入待办（自动带上 @负责人，随同步带到其它设备），也可以「复制派发清单」直接发给同事。
 - **多端同步（四种方式任选）**：同步文件夹、群晖 WebDAV / NAS、S3 兼容存储（R2 / AWS / MinIO）、Google Drive 直连；本地待办与笔记都是 last-write-wins 合并（按 `updatedAt`，带删除墓碑），多台电脑改同一条不会互相覆盖。
-- **手机 / 平板（安卓）**：`mobile/` 是纯前端手机端应用（待办 + 笔记 + WebDAV / S3 同步）；可用 Capacitor 8 打成安卓 APK（`npm run android` → `dist/FloatDo-android-debug.apk`，壳内走原生网络请求免跨域，支持返回键、自适应图标与启动图），也可当 PWA 装到主屏幕。详见 [docs/ANDROID.md](docs/ANDROID.md)。
-- **轻量版桌面（Go + Wails，约 13 MB）**：`lite/` 用 Go + 系统 WebView2 替换 Electron 外壳，**复用同一套界面与 `data.json` / 同步文件**，单文件 `dist/FloatDo-Lite/FloatDoLite.exe` 约 13 MB（`npm run lite` 构建）。支持本地待办 / 笔记 / 全部 15 个模块（含多项目、看板、子任务、标签、统计、逾期顺延）、文件夹 / WebDAV / S3 同步、团队协作、滴答口令 / OAuth、AI 助手与录音纪要。暂不支持 Google Drive、系统托盘、系统通知、开机自启 / 全局快捷键。详见 [docs/LITE.md](docs/LITE.md)。
+- **手机 / 平板（安卓）**：`mobile/` 是纯前端手机端应用（待办 + 笔记 + WebDAV / S3 同步）；可用 Capacitor 8 打成安卓 APK（`npm run android` → `dist/FloLight-android-debug.apk`，壳内走原生网络请求免跨域，支持返回键、自适应图标与启动图），也可当 PWA 装到主屏幕。详见 [docs/ANDROID.md](docs/ANDROID.md)。
+- **轻量版桌面（Go + Wails，约 13 MB）**：`lite/` 用 Go + 系统 WebView2 替换 Electron 外壳，**复用同一套界面与 `data.json` / 同步文件**，单文件 `dist/FloLight-Lite/FloLightLite.exe` 约 13 MB（`npm run lite` 构建）。支持本地待办 / 笔记 / 全部 15 个模块（含多项目、看板、子任务、标签、统计、逾期顺延）、文件夹 / WebDAV / S3 同步、团队协作、滴答口令 / OAuth、AI 助手与录音纪要。暂不支持 Google Drive、系统托盘、系统通知、开机自启 / 全局快捷键。详见 [docs/LITE.md](docs/LITE.md)。
 - **团队协作（同事接入 · 互相派发）**：不用服务器——同事们把同一个团队文件 `floatdo-team.json` 放到共享位置（群晖共享文件夹 / 共享 WebDAV 路径 / 共享 S3 前缀，复用「多端同步」的连接方式）。你「发布派发」给同事的任务会出现在对方浮窗的待办里（带「来自你」标记），对方勾选完成，回执自动同步回来；同事派给你的也会出现在你的浮窗里。会议纪要里的行动项可以一键「派发到团队」。同步合并同样是 LWW + 墓碑。
 - **到期提醒**：滴答里带具体时刻的任务，到点前 10 分钟弹一次系统通知（被筛选隐藏的任务不提醒，可在设置里关闭）。
-- **外观与效率**：浅色「暖纸」/ 深色「夜墨」/ 跟随系统三种主题、不透明度 45%–100%、全局快捷键（默认 `Ctrl+Alt+T` 显示/隐藏）、开机自启、数据导出 / 导入。
+- **外观与效率**：浅色「暖纸」/ 深色「夜墨」/ 跟随系统三种主题、不透明度 45%–100%、**始终置顶开关**（「设置 → 常规 → 悬浮窗 → 始终置顶」，关掉后浮窗可被其它窗口盖住，Electron 版与轻量版都生效）、全局快捷键（默认 `Ctrl+Alt+T` 显示/隐藏）、开机自启、数据导出 / 导入。
 - **数据在你手里**：全部数据保存在本机；密钥用系统级加密存储（Windows DPAPI / macOS 钥匙串）；无遥测、不经过任何第三方服务器（除你自己配置的同步目标、AI 服务和滴答官方 API）。
 
 ---
@@ -82,28 +84,28 @@ npm start
 
 | 成品 | 路径 | 说明 |
 |---|---|---|
-| **Windows 安装包（EXE）** | `dist/desktop/FloatDo-Setup-1.0.0.exe`（约 116 MB） | 双击安装：桌面「浮签」快捷方式 + 开始菜单 + 卸载程序；可自选安装目录（默认装在当前用户，不需要管理员权限） |
-| **Windows 绿色版（EXE）** | `dist/FloatDo-win32-x64/FloatDo.exe` ／ 压缩包 `dist/FloatDo-1.0.0-win32-x64.zip` | 解压即用、免安装：进入目录双击 `FloatDo.exe` |
-| **安卓正式版 APK** | `dist/FloatDo-android-release.apk`（约 3.2 MB） | release 构建 + 本机 keystore 签名（v2/v3），推荐装到手机 |
-| **安卓调试版 APK** | `dist/FloatDo-android-debug.apk`（约 4 MB） | debug 签名，排查问题用 |
-| **桌面轻量版 EXE** | `dist/FloatDo-Lite/FloatDoLite.exe`（约 13 MB） | Go + Wails + 系统 WebView2，单文件免安装；`npm run lite` 重新构建 |
+| **Windows 安装包（EXE）** | `dist/desktop/FloLight-Setup-1.0.0.exe`（约 116 MB） | 双击安装：桌面「浮光」快捷方式 + 开始菜单 + 卸载程序；可自选安装目录（默认装在当前用户，不需要管理员权限） |
+| **Windows 绿色版（EXE）** | `dist/FloLight-win32-x64/FloLight.exe` ／ 压缩包 `dist/FloLight-1.0.0-win32-x64.zip` | 解压即用、免安装：进入目录双击 `FloLight.exe` |
+| **安卓正式版 APK** | `dist/FloLight-android-release.apk`（约 3.2 MB） | release 构建 + 本机 keystore 签名（v2/v3），推荐装到手机 |
+| **安卓调试版 APK** | `dist/FloLight-android-debug.apk`（约 4 MB） | debug 签名，排查问题用 |
+| **桌面轻量版 EXE** | `dist/FloLight-Lite/FloLightLite.exe`（约 13 MB） | Go + Wails + 系统 WebView2，单文件免安装；`npm run lite` 重新构建 |
 
 重新生成：
 
 ```bash
 # Windows 绿色版（首次用 --zip 时：本地已有 Electron 运行时则直接复用；国内下载慢可设 ELECTRON_MIRROR 镜像）
-npm run package -- --zip          # → dist/FloatDo-win32-x64/FloatDo.exe + dist/FloatDo-1.0.0-win32-x64.zip
+npm run package -- --zip          # → dist/FloLight-win32-x64/FloLight.exe + dist/FloLight-1.0.0-win32-x64.zip
 
 # Windows 安装包（NSIS；首次会下载 NSIS 工具，国内可设 ELECTRON_BUILDER_BINARIES_MIRROR）
 set ELECTRON_BUILDER_BINARIES_MIRROR=https://registry.npmmirror.com/-/binary/electron-builder-binaries/
-npm run package:installer         # → dist/desktop/FloatDo-Setup-1.0.0.exe
+npm run package:installer         # → dist/desktop/FloLight-Setup-1.0.0.exe
 
 # 桌面轻量版（需要 Go 1.23+）
 npm run lite
 
 # 安卓 APK
-npm run android                   # → dist/FloatDo-android-debug.apk（调试版）
-npm run android:release           # → dist/FloatDo-android-release.apk（正式版，自动 zipalign + 签名）
+npm run android                   # → dist/FloLight-android-debug.apk（调试版）
+npm run android:release           # → dist/FloLight-android-release.apk（正式版，自动 zipalign + 签名）
 ```
 
 > 说明：Windows EXE 没有购买代码签名证书，首次运行 SmartScreen 可能提示「未知发布者」→ 点「更多信息 → 仍要运行」即可。安卓正式版使用本机 keystore（`.workbuddy/keystore/floatdo-release.jks`，不入库，**请备份**），换 key 后需要先卸载旧版才能安装。
@@ -115,7 +117,7 @@ npm run android:release           # → dist/FloatDo-android-release.apk（正�
 | `npm test` | 运行 117 个单元测试 / 端到端测试（无需 Electron 图形环境） |
 | `npm run icons` | 用纯 Python 标准库重新生成 `assets/` 下的图标（需要 Python 3） |
 | `npm run android:icons` | 重新生成安卓图标与启动图（修改图标后执行，再重打 APK） |
-| `npm run lite` | 构建 Go + Wails 轻量版 → `dist/FloatDo-Lite/FloatDoLite.exe`（约 13 MB；需要 Go 1.23+，见 docs/LITE.md） |
+| `npm run lite` | 构建 Go + Wails 轻量版 → `dist/FloLight-Lite/FloLightLite.exe`（约 13 MB；需要 Go 1.23+，见 docs/LITE.md） |
 
 ---
 
@@ -123,13 +125,13 @@ npm run android:release           # → dist/FloatDo-android-release.apk（正�
 
 ### 一、连接滴答清单（API 口令直接登录，约 1 分钟）
 
-浮签通过滴答清单官方**开放 API** 读取任务。有两种接入方式——**推荐方式一，不用注册开发者应用**。
+浮光通过滴答清单官方**开放 API** 读取任务。有两种接入方式——**推荐方式一，不用注册开发者应用**。
 
 #### 方式一：用滴答清单网页版生成的「API 口令」直接登录（推荐）
 
-1. 在浮签「设置 → 滴答清单」点「打开滴答清单网页版」（或自行打开 <https://dida365.com> / <https://ticktick.com>）并登录。
+1. 在浮光「设置 → 滴答清单」点「打开滴答清单网页版」（或自行打开 <https://dida365.com> / <https://ticktick.com>）并登录。
 2. 点右上角头像 → **设置** → **账户与安全**，找到 **API 口令**（国际版叫 API Token），创建并复制。
-3. 回到浮签设置页，把口令粘贴到「API 口令」输入框，点「用口令直接登录」——浮签会立即验证并拉取你的清单和未完成任务。
+3. 回到浮光设置页，把口令粘贴到「API 口令」输入框，点「用口令直接登录」——浮光会立即验证并拉取你的清单和未完成任务。
 4. 口令只保存在这台电脑上（系统加密存储）；在网页版重新生成或撤销后旧口令失效，回来换一个即可。不再使用时点「断开连接」。
 
 #### 方式二：开放平台应用授权（OAuth，可选，约 3 分钟）
@@ -140,23 +142,23 @@ npm run android:release           # → dist/FloatDo-android-release.apk（正�
    - 国内版（滴答清单）：<https://developer.dida365.com>
    - 国际版（TickTick）：<https://developer.ticktick.com>
 2. 进入「管理应用 / Manage Apps」→「创建应用 / New App」。
-3. 应用名称随意（例如 `浮签`），**回调地址（Redirect URI）** 填：
+3. 应用名称随意（例如 `浮光`），**回调地址（Redirect URI）** 填：
    ```
    http://127.0.0.1:53682/callback
    ```
    （必须与本机设置页里显示的回调地址完全一致；端口被占用时可以在设置里改成别的回环端口，两边同步修改即可。）
 4. 创建后复制 **Client ID** 和 **Client Secret**。
-5. 打开浮签「设置 → 滴答清单」：
+5. 打开浮光「设置 → 滴答清单」：
    - 选择账号版本（国内版 / 国际版）；
    - 粘贴 Client ID、Client Secret，点「保存」；
    - 点「保存并授权」，浏览器会打开滴答的授权页，登录并点「同意」后会自动跳回本机回调并完成连接（最多等待 5 分钟）。
 6. 如果浏览器没有自动跳回，或回调页打不开：授权页地址栏里会带着 `code=...`，把**整条地址**复制下来，粘贴到设置页底部的「手动粘贴回调地址 / code」里提交即可。
-7. 连接成功后点「立即刷新」，浮窗里就会出现你的任务。之后浮签每 10 分钟自动刷新一次（可调），也可以在浮窗右上角点刷新按钮。
+7. 连接成功后点「立即刷新」，浮窗里就会出现你的任务。之后浮光每 10 分钟自动刷新一次（可调），也可以在浮窗右上角点刷新按钮。
 
 **说明与限制**
 
 - 授权范围是 `tasks:read tasks:write`；令牌有效期约 180 天，到期前会自动续期，失效时设置页会提示「重新授权」。
-- 滴答开放 API 限流约 100 次 / 分钟，浮签刷新时每个清单发一次请求，清单特别多时请把自动刷新间隔调大一些。
+- 滴答开放 API 限流约 100 次 / 分钟，浮光刷新时每个清单发一次请求，清单特别多时请把自动刷新间隔调大一些。
 - 已关闭的清单、备注（NOTE）类清单、已完成任务不会显示（当天在浮窗里勾掉的任务会留在「今日已完成」里，可看到但不可撤销——因为滴答 API 没有取消完成的接口）。
 - 滴答任务是**只读镜像 + 完成回写**：可以在浮窗里勾选完成，但不能在浮窗里改标题、改日期或删除（滴答开放 API 目前不支持这些操作）；这类修改请到滴答里做，刷新后同步过来。
 
@@ -182,15 +184,15 @@ npm run android:release           # → dist/FloatDo-android-release.apk（正�
 
 适用于这台电脑已经装了 Google Drive 桌面版、OneDrive、坚果云、群晖 Drive Client 等任意同步盘的场景：
 
-- 填一个本地文件夹路径，例如 `D:\Google Drive\我的云端硬盘\FloatDo` 或 `C:\Users\你\OneDrive\FloatDo`；
-- 浮签会在里面维护一个 `floatdo-sync.json`，由同步盘负责把它带到其它电脑；另一台电脑选同一个同步文件夹即可。
+- 填一个本地文件夹路径，例如 `D:\Google Drive\我的云端硬盘\FloLight` 或 `C:\Users\你\OneDrive\FloLight`；
+- 浮光会在里面维护一个 `floatdo-sync.json`，由同步盘负责把它带到其它电脑；另一台电脑选同一个同步文件夹即可。
 
 #### 2. 群晖 WebDAV / NAS
 
 1. 在群晖 DSM 的「套件中心」安装并打开 **WebDAV Server**，启用 HTTPS（默认 5006）或 HTTP（默认 5005）；
-2. 在浮签里填：
+2. 在浮光里填：
    - 地址：`https://nas.example.com:5006`（或内网 `http://192.168.1.10:5005`）
-   - 用户名 / 密码：群晖 DSM 账号密码（建议在 DSM 里给浮签单独建一个账号，只授权它访问某个共享文件夹）
+   - 用户名 / 密码：群晖 DSM 账号密码（建议在 DSM 里给浮光单独建一个账号，只授权它访问某个共享文件夹）
    - 远程文件路径：`/home/floatdo/floatdo-sync.json`（映射到 homes 目录）或 `/你的共享文件夹/floatdo/floatdo-sync.json`
    - 自签名证书的 NAS 打开「允许自签名证书」
 3. 其它支持 WebDAV 的 NAS / 坚果云 / Nextcloud 同理。
@@ -212,8 +214,8 @@ npm run android:release           # → dist/FloatDo-android-release.apk（正�
 #### 4. Google Drive 直连
 
 - **更省事的做法**：装了 Google Drive 桌面版的话，直接用上面的「同步文件夹」，把文件夹选到 Google Drive 目录里，不需要做下面的配置。
-- **直连**：在 [Google Cloud Console](https://console.cloud.google.com/) 新建项目 → 启用 **Google Drive API** → 配置 OAuth 同意屏幕（External，测试模式下把自己加为测试用户）→ 创建「桌面应用」类型的 OAuth 客户端 → 在浮签里填 Client ID、Client Secret，回调地址保持 `http://127.0.0.1:53683/callback`（需与 Google 控制台里登记的一致）→ 点「保存并授权」。
-- 浮签只申请 `drive.file` 权限：只能看到并修改**它自己创建**的 `floatdo-sync.json`，看不到你云盘里的其它文件。
+- **直连**：在 [Google Cloud Console](https://console.cloud.google.com/) 新建项目 → 启用 **Google Drive API** → 配置 OAuth 同意屏幕（External，测试模式下把自己加为测试用户）→ 创建「桌面应用」类型的 OAuth 客户端 → 在浮光里填 Client ID、Client Secret，回调地址保持 `http://127.0.0.1:53683/callback`（需与 Google 控制台里登记的一致）→ 点「保存并授权」。
+- 浮光只申请 `drive.file` 权限：只能看到并修改**它自己创建**的 `floatdo-sync.json`，看不到你云盘里的其它文件。
 
 ### 四、到期提醒
 
@@ -237,10 +239,10 @@ npm run android:release           # → dist/FloatDo-android-release.apk（正�
 
 如果你电脑上跑着 [Magpie](https://usemagpie.ai)（本机 AI 网关，默认 `127.0.0.1:3425`，它把你在用的订阅/Key/本地模型统一成 OpenAI 兼容接口）：
 
-1. 打开「设置 → AI 助手」，浮签会自动探测本机 Magpie，顶部出现「检测到本机正在运行 Magpie v…」横幅。
+1. 打开「设置 → AI 助手」，浮光会自动探测本机 Magpie，顶部出现「检测到本机正在运行 Magpie v…」横幅。
 2. 点「一键使用本机 Magpie」：自动填好接口地址，并从网关拉取模型列表，自动选好一个对话模型和一个语音转写模型（如 `minimax-code/MiniMax-Transcribe`），再点「保存」「测试连接」即可。
 3. 想换模型：点模型输入框或下方的「从列表选择」下拉，列表就是 Magpie 里当前可用的全部模型（`provider/model` 或 `auto/...` 路由组）；Magpie 里增删了模型，回来点「从端点拉取模型」刷新。
-4. API Key 可以留空（本机 Magpie 接受任意 key，浮签默认用 `magpie-floatdo` 标识自己，方便在 Magpie 的用量里区分）。
+4. API Key 可以留空（本机 Magpie 接受任意 key，浮光默认用 `magpie-floatdo` 标识自己，方便在 Magpie 的用量里区分）。
 
 #### 从端点拉取模型（所有服务商通用）
 
@@ -268,7 +270,7 @@ npm run android:release           # → dist/FloatDo-android-release.apk（正�
 
 `mobile/` 是一套零依赖的手机端页面（待办 + 笔记 + WebDAV / S3 同步），与桌面端共用 `floatdo-sync.json`：
 
-- **安卓 APK（Capacitor 8 壳，已打包）**：直接安装 `dist/FloatDo-android-release.apk`（约 3.2 MB，release 构建 + 本机签名）；排查问题可用 `dist/FloatDo-android-debug.apk`。重新出包：`npm run android:release`（正式版）/ `npm run android`（调试版），会同步 `mobile/` 资源、调用 Gradle 出包并 (正式版) zipalign + 签名。壳内网络请求走原生 `CapacitorHttp`，群晖 WebDAV 等不返回 CORS 头的服务也能直连；已适配返回键（先关弹层 → 笔记退回待办 → 退出）、局域网明文 HTTP、自适应图标与暖纸启动图。
+- **安卓 APK（Capacitor 8 壳，已打包）**：直接安装 `dist/FloLight-android-release.apk`（约 3.2 MB，release 构建 + 本机签名）；排查问题可用 `dist/FloLight-android-debug.apk`。重新出包：`npm run android:release`（正式版）/ `npm run android`（调试版），会同步 `mobile/` 资源、调用 Gradle 出包并 (正式版) zipalign + 签名。壳内网络请求走原生 `CapacitorHttp`，群晖 WebDAV 等不返回 CORS 头的服务也能直连；已适配返回键（先关弹层 → 笔记退回待办 → 退出）、局域网明文 HTTP、自适应图标与暖纸启动图。
 - **免安装（PWA）**：把 `mobile/` 部署到任意 HTTPS 静态站点（或 `npx serve mobile` 后配合内网穿透），Android Chrome 打开后「添加到主屏幕」，可离线打开。S3 / R2 需给存储桶配置 CORS 规则（见 [docs/ANDROID.md](docs/ANDROID.md)）。
 - 同步设置里选 WebDAV 或 S3 后点「测试连接」「立即同步」；手机端每有改动 3.5 秒后自动同步，打开时也会自动拉取。
 - 手机端只覆盖本地待办、笔记与同步；滴答清单镜像、AI 工作台、团队协作、专注 / 习惯等扩展模块在桌面端。
@@ -302,7 +304,7 @@ npm run android:release           # → dist/FloatDo-android-release.apk（正�
 
 ### 九、模块：按需激活（不想要就等于没加）
 
-浮签只把「待办」当核心，其它能力全部拆成**可开关的模块**。打开「设置 → 模块」，每个模块一行、一个开关：
+浮光只把「待办」当核心，其它能力全部拆成**可开关的模块**。打开「设置 → 模块」，每个模块一行、一个开关：
 
 | 模块 | 类型 | 默认 | 关掉之后 |
 |---|---|---|---|
@@ -345,7 +347,7 @@ npm run android:release           # → dist/FloatDo-android-release.apk（正�
 |---|---|
 | ![多项目](docs/screenshots/module-projects.png) | ![看板](docs/screenshots/module-kanban.png) |
 
-想了解都有哪些同类产品、各自有什么功能、浮签下一步还能加什么（按优先级排好了），见 **[docs/FEATURES.md](docs/FEATURES.md)**。
+想了解都有哪些同类产品、各自有什么功能、浮光下一步还能加什么（按优先级排好了），见 **[docs/FEATURES.md](docs/FEATURES.md)**。
 
 ---
 
@@ -363,7 +365,7 @@ npm run android:release           # → dist/FloatDo-android-release.apk（正�
 
 ## 数据与隐私
 
-- 数据目录：`%APPDATA%\FloatDo`（开发模式 `npm start` 同样是这个目录；可用环境变量 `FLOATDO_DATA_DIR` 指定到其它目录，用于便携或多套配置）。
+- 数据目录：`%APPDATA%\FloLight`（开发模式 `npm start` 同样是这个目录；可用环境变量 `FLOATDO_DATA_DIR` 指定到其它目录，用于便携或多套配置）。
   - `config.json`：设置（主题、窗口位置、筛选规则、同步方式等；**不含密钥**）
   - `data.json`：本地待办、滴答任务镜像、已用清单
   - `secrets.dat`：Client Secret、访问令牌、WebDAV 密码、S3 密钥；优先使用系统加密（Windows DPAPI）保存，系统不可用时会降级为明文并在设置页给出警告
@@ -395,8 +397,8 @@ floatdo/
 │  ├─ core.js                 与桌面端一致的 LWW 合并 + 墓碑 + 快照格式
 │  └─ manifest.webmanifest / sw.js / icon.png
 ├─ capacitor.config.json      安卓壳（Capacitor）配置：启用 CapacitorHttp 免跨域、允许局域网明文 HTTP
-├─ electron-builder.yml       Windows 安装包（NSIS）打包配置：输出 dist/desktop/FloatDo-Setup-<版本>.exe
-├─ android/                   Capacitor 安卓原生工程（Capacitor 8.7 / AGP 8.13 / compileSdk 36；包名 cn.floatdo.mobile，浮签图标与启动图，返回键处理）
+├─ electron-builder.yml       Windows 安装包（NSIS）打包配置：输出 dist/desktop/FloLight-Setup-<版本>.exe
+├─ android/                   Capacitor 安卓原生工程（Capacitor 8.7 / AGP 8.13 / compileSdk 36；包名 cn.floatdo.mobile，浮光图标与启动图，返回键处理）
 │  └─ app/src/main/           清单、Java 入口、res（自适应图标 / 启动图）；assets/public 由 cap sync 从 mobile/ 复制（不入库）
 ├─ test/                      node:test 测试（筛选、合并、滴答、四种同步、Google Drive、提醒、笔记、AI、负责人、移动端核心）
 ├─ scripts/                   图标生成（桌面 + 安卓）、build-android.js / build-android-release.js 安卓出包、
@@ -425,7 +427,7 @@ node --test test/ai.test.js      # 只跑某一个文件
 - 仅在 **Windows 11** 上实际验证过；代码按跨平台写，但 macOS / Linux 未测试。
 - Windows 绿色版 / 安装包没有购买代码签名，首次运行时 SmartScreen 可能提示「未知发布者」，选择「更多信息 → 仍要运行」即可；安卓正式版 APK 用本机自签名 keystore（`.workbuddy/keystore/`，不入库），换 key 或删除 key 后需先卸载旧版再安装。
 - **手机端**：安卓 APK 已能构建（`npm run android`），手机端界面与 WebDAV 同步在 390×820 的 Chromium 窗口里按真机流程实测通过；但**未在真机或安卓模拟器上启动验证**（构建机无连接设备），APK 为 debug 签名，没有自动更新。构建步骤与 CORS 说明见 [docs/ANDROID.md](docs/ANDROID.md)。
-- **AI 能力依赖你的模型服务**：浮签只负责构造提示词与解析 JSON，输出质量取决于所选模型；不支持 `/audio/transcriptions` 的服务商无法使用「录音纪要」的转写步骤（可直接粘贴会议文字）。
+- **AI 能力依赖你的模型服务**：浮光只负责构造提示词与解析 JSON，输出质量取决于所选模型；不支持 `/audio/transcriptions` 的服务商无法使用「录音纪要」的转写步骤（可直接粘贴会议文字）。
 - 录音转写单文件上限 24 MB（约 25–50 分钟录音，取决于码率）；更长的会议请先压缩或分段。
 - 滴答任务在浮窗中不能编辑 / 删除 / 新建（开放 API 限制）；滴答任务不会持久化到本地数据库，离线时只能看到上次拉取到的内容，已完成状态需联网才能回写。
 - 本地待办目前只有「日期」没有「具体时刻」，所以到期提醒只覆盖滴答里带时刻的任务。
@@ -453,7 +455,7 @@ node --test test/ai.test.js      # 只跑某一个文件
 
 ## 参考与致谢
 
-设计过程中参考了十多个同类开源桌面待办 / 悬浮窗项目（Electron、Tauri 都有），每个项目的亮点与浮签实际借鉴的点见 [docs/REFERENCES.md](docs/REFERENCES.md)。
+设计过程中参考了十多个同类开源桌面待办 / 悬浮窗项目（Electron、Tauri 都有），每个项目的亮点与浮光实际借鉴的点见 [docs/REFERENCES.md](docs/REFERENCES.md)。
 
 ## License
 

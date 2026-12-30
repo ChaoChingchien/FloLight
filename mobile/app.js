@@ -1,4 +1,4 @@
-/* FloatDo mobile app — vanilla JS, 本地优先，手机浏览器 PWA / Capacitor 安卓壳通用 */
+/* FloLight mobile app — vanilla JS, 本地优先，手机浏览器 PWA / Capacitor 安卓壳通用 */
 (function () {
   'use strict';
 
@@ -192,7 +192,7 @@
     const today = todayStr();
     const tasks = openTasks();
     if (!tasks.length) {
-      main().innerHTML = `<div class="empty"><div class="art">${EMPTY_TASKS_ART}</div><div class="t">把工作待办放到手机上</div><div class="s">在下方直接添加；在「设置」里连上同步后，<br/>桌面端浮签里的本地待办和笔记会自动出现在这里。</div></div>`;
+      main().innerHTML = `<div class="empty"><div class="art">${EMPTY_TASKS_ART}</div><div class="t">把工作待办放到手机上</div><div class="s">在下方直接添加；在「设置」里连上同步后，<br/>桌面端浮光里的本地待办和笔记会自动出现在这里。</div></div>`;
       return;
     }
     let html = '';
@@ -219,7 +219,7 @@
   function renderNotes() {
     const notes = visibleNotes();
     if (!notes.length) {
-      main().innerHTML = `<div class="empty"><div class="art">${EMPTY_NOTES_ART}</div><div class="t">随手记点东西</div><div class="s">在下方输入一条笔记并回车，内容会自动保存，<br/>开启同步后与桌面端浮签的笔记合并。</div></div>`;
+      main().innerHTML = `<div class="empty"><div class="art">${EMPTY_NOTES_ART}</div><div class="t">随手记点东西</div><div class="s">在下方输入一条笔记并回车，内容会自动保存，<br/>开启同步后与桌面端浮光的笔记合并。</div></div>`;
       return;
     }
     let html = '';

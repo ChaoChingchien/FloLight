@@ -3,6 +3,8 @@ package main
 import (
 	"encoding/json"
 	"io/fs"
+	"os"
+	"strings"
 	"testing"
 	"time"
 )
@@ -222,5 +224,24 @@ func TestNextRepeatDue(t *testing.T) {
 		if got := nextRepeatDue(c.due, c.rule, c.today); got != c.want {
 			t.Errorf("nextRepeatDue(%q,%q,%q) = %q, want %q", c.due, c.rule, c.today, got, c.want)
 		}
+	}
+}
+
+func TestAlwaysOnTopConfigSwitch(t *testing.T) {
+	bk := newTestBackend(t)
+	if v, _ := bk.store.cfgGet("alwaysOnTop").(bool); !v {
+		t.Fatal("default alwaysOnTop should be true")
+	}
+	res := callJSON(t, bk, "config:set", "alwaysOnTop", false)
+	if !truthy(res["ok"]) {
+		t.Fatalf("config:set alwaysOnTop failed: %v", res)
+	}
+	state := callJSON(t, bk, "state:get")["state"].(M)
+	if truthy(state["config"].(M)["alwaysOnTop"]) {
+		t.Fatal("state should carry alwaysOnTop=false")
+	}
+	raw, err := os.ReadFile(bk.store.configFile)
+	if err != nil || !strings.Contains(string(raw), `"alwaysOnTop": false`) {
+		t.Fatalf("config.json should persist alwaysOnTop=false: %v %s", err, string(raw))
 	}
 }

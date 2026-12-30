@@ -3,8 +3,8 @@
 /**
  * 打包成可直接运行的绿色版目录（免安装，双击里面的可执行文件即可）：
  *
- *   npm run package                → dist/FloatDo-win32-x64/FloatDo.exe（Windows）
- *   npm run package -- --zip       → 额外生成 dist/FloatDo-<版本>-win32-x64.zip 方便分发
+ *   npm run package                → dist/FloLight-win32-x64/FloLight.exe（Windows）
+ *   npm run package -- --zip       → 额外生成 dist/FloLight-<版本>-win32-x64.zip 方便分发
  *   npm run package -- --mac       → macOS .app
  *   npm run package -- --linux     → Linux 可执行文件
  *   npm run package -- --arm64     → 指定 arm64 架构
@@ -21,7 +21,7 @@ const ROOT = path.join(__dirname, '..');
 const pkg = require(path.join(ROOT, 'package.json'));
 
 const args = new Set(process.argv.slice(2));
-const appName = pkg.productName || 'FloatDo';
+const appName = pkg.productName || 'FloLight';
 
 function productionPackages() {
   // 用 npm 的 --omit=dev 依赖树算出「运行期真正需要」的包名集合；

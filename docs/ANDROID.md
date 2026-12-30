@@ -1,16 +1,16 @@
 # 安卓端（手机 / 平板）使用与打包说明
 
-浮签的手机端是一套放在 `mobile/` 目录里的纯前端应用（原生 HTML / CSS / JS，无构建步骤），同一份代码有两种用法：
+浮光的手机端是一套放在 `mobile/` 目录里的纯前端应用（原生 HTML / CSS / JS，无构建步骤），同一份代码有两种用法：
 
-1. **安卓 APK（推荐，当前已打包）**：用 Capacitor 8 把 `mobile/` 打进安卓壳。仓库里已经带上了 `android/` 原生工程（Capacitor 模板 + 浮签图标 / 启动图 + 返回键处理），已经构建好两款可直接安装的成品：
-   - `dist/FloatDo-android-release.apk`（约 3.2 MB，**推荐**）：release 构建 + 本机自签名（v2/v3 签名），日常安装用这个；
-   - `dist/FloatDo-android-debug.apk`（约 4 MB）：debug 签名，排查问题用。
+1. **安卓 APK（推荐，当前已打包）**：用 Capacitor 8 把 `mobile/` 打进安卓壳。仓库里已经带上了 `android/` 原生工程（Capacitor 模板 + 浮光图标 / 启动图 + 返回键处理），已经构建好两款可直接安装的成品：
+   - `dist/FloLight-android-release.apk`（约 3.2 MB，**推荐**）：release 构建 + 本机自签名（v2/v3 签名），日常安装用这个；
+   - `dist/FloLight-android-debug.apk`（约 4 MB）：debug 签名，排查问题用。
 
    重新出包：
    ```bash
    npm install
-   npm run android:release   # 正式版（zipalign + 签名）→ dist/FloatDo-android-release.apk
-   npm run android           # 调试版 → dist/FloatDo-android-debug.apk
+   npm run android:release   # 正式版（zipalign + 签名）→ dist/FloLight-android-release.apk
+   npm run android           # 调试版 → dist/FloLight-android-debug.apk
    ```
 2. **PWA（免安装）**：把 `mobile/` 部署到任意 HTTPS 静态站点（或本机 `npx serve mobile`），Android Chrome 打开后菜单里选「添加到主屏幕 / 安装应用」，即可像 App 一样全屏使用，并支持离线打开（Service Worker 缓存外壳）。
 
@@ -18,8 +18,8 @@
 
 ## 装到手机
 
-- 把 `dist/FloatDo-android-release.apk` 发到手机（微信文件传输助手 / 数据线 / 网盘都行）→ 点开安装 → 系统提示「未知来源应用」时选择允许。（调试用 `dist/FloatDo-android-debug.apk`，与正式版不能互相覆盖安装，需先卸载另一个。）
-- 或者连上手机后：`adb install -r dist/FloatDo-android-release.apk`。
+- 把 `dist/FloLight-android-release.apk` 发到手机（微信文件传输助手 / 数据线 / 网盘都行）→ 点开安装 → 系统提示「未知来源应用」时选择允许。（调试用 `dist/FloLight-android-debug.apk`，与正式版不能互相覆盖安装，需先卸载另一个。）
+- 或者连上手机后：`adb install -r dist/FloLight-android-release.apk`。
 - 首次打开后点右上角齿轮 → 选 **WebDAV**（群晖 / 坚果云等）或 **S3 / R2**，填地址与账号 → 「测试连接」→ 「保存」或「立即同步」。
 
 ## 手机上能做什么
@@ -27,7 +27,7 @@
 - **待办**：添加（输入框开头写「今天 / 明天 / 后天」自动设截止日期）、勾选完成、点开改标题 / 日期 / 优先级、删除；按 逾期 / 今天 / 明天 / 以后 / 无日期 分组。
 - **笔记**：添加（回车即打开编辑）、编辑（600ms 自动保存）、置顶、删除。
 - **同步**：在「设置 → 同步设置」里选 **WebDAV**（群晖 NAS、坚果云等）或 **S3 兼容**（Cloudflare R2、AWS S3、MinIO 等），填好点「测试连接」→「立即同步」。
-  - 与桌面端浮签共用同一个 `floatdo-sync.json`（文件格式完全一致：`tasks` + `notes`），合并规则相同（按 `updatedAt` 的 last-write-wins + 删除墓碑）；
+  - 与桌面端浮光共用同一个 `floatdo-sync.json`（文件格式完全一致：`tasks` + `notes`），合并规则相同（按 `updatedAt` 的 last-write-wins + 删除墓碑）；
   - 本地每有改动 3.5 秒后自动同步一次，打开 App 时自动拉取，并按设置的间隔定时同步；
   - 因此：**桌面端本地待办 + 笔记 ↔ 手机端** 双向互通；滴答清单任务仍在桌面端通过滴答账号展示（手机端直接用滴答 App 即可）。
 - **安卓返回键**：先关掉打开的弹层（待办编辑 / 笔记编辑 / 同步设置）；在笔记列表按返回回到待办；再按才退出应用。
@@ -52,7 +52,7 @@ npm install
 npm run android
 ```
 
-`scripts/build-android.js` 会依次做三件事：`npx cap sync android`（把 `mobile/` 静态资源与插件配置同步进原生工程）→ `gradlew assembleDebug` → 把 APK 复制到 `dist/FloatDo-android-debug.apk`。环境变量 `JAVA_HOME` / `ANDROID_HOME` 不用手动设，脚本会自动探测；设了则以你的为准。
+`scripts/build-android.js` 会依次做三件事：`npx cap sync android`（把 `mobile/` 静态资源与插件配置同步进原生工程）→ `gradlew assembleDebug` → 把 APK 复制到 `dist/FloLight-android-debug.apk`。环境变量 `JAVA_HOME` / `ANDROID_HOME` 不用手动设，脚本会自动探测；设了则以你的为准。
 
 ### 正式版 APK（release 签名）
 
@@ -60,7 +60,7 @@ npm run android
 npm run android:release
 ```
 
-`scripts/build-android-release.js` 会：`npx cap sync android` → `gradlew assembleRelease`（Capacitor 模板默认 `minifyEnabled false`，未签名）→ `zipalign -p -f 4` → `apksigner sign`（APK Signature Scheme v2/v3）→ 输出 `dist/FloatDo-android-release.apk` 并打印证书指纹。
+`scripts/build-android-release.js` 会：`npx cap sync android` → `gradlew assembleRelease`（Capacitor 模板默认 `minifyEnabled false`，未签名）→ `zipalign -p -f 4` → `apksigner sign`（APK Signature Scheme v2/v3）→ 输出 `dist/FloLight-android-release.apk` 并打印证书指纹。
 
 - **签名密钥**：`.workbuddy/keystore/floatdo-release.jks`（`.workbuddy/` 已在 .gitignore，**不会入库**；首次运行脚本会自动生成，alias `floatdo`，默认密码 `floatdo2026`，可用环境变量 `FLOATDO_KS` / `FLOATDO_KS_PASS` / `FLOATDO_KEY_ALIAS` 覆盖；生成时会把说明写到同目录 `README.txt`）。
 - **务必备份这个 keystore**：以后升级 App 必须用同一个 key 签名；换 key 或删掉后，手机需先卸载旧版再安装（否则提示「应用未安装 / 签名不一致」）。
@@ -95,7 +95,7 @@ cd android
 - `AndroidManifest.xml`：`android:usesCleartextTraffic="true"`，允许连 `http://192.168.x.x:5005` 这类局域网 WebDAV / MinIO；
 - `@capacitor/app`：监听硬件返回键（关闭弹层 → 笔记退回待办 → 退出）；
 - Service Worker 仅在浏览器 PWA 下注册；安卓壳里不再注册，避免 APK 升级后旧缓存把页面卡在上一版（PWA 的 `sw.js` 也已改成「网络优先、失败回退缓存」）；
-- 应用名「浮签」、包名 `cn.floatdo.mobile`、版本 `1.0`，`minSdkVersion 24`（Android 7.0+）/ `targetSdkVersion 36`。
+- 应用名「浮光」、包名 `cn.floatdo.mobile`、版本 `1.0`，`minSdkVersion 24`（Android 7.0+）/ `targetSdkVersion 36`。
 
 ## PWA 方式（可选，免安装）
 
@@ -119,8 +119,8 @@ cd android
 
 **已做**
 
-- **构建**：`npm run android`（调试版）与 `npm run android:release`（正式版）均成功产出（Capacitor 8.7.2 / @capacitor/app 8.1.3 / AGP 8.13.0 / Gradle 8.14.3 / compileSdk 36 / minSdk 24）；用 `aapt2 dump badging` 核对过包名 `cn.floatdo.mobile`、应用名「浮签」、`INTERNET` 权限、`usesCleartextTraffic=true`、图标资源，以及 `assets/public` 里的手机端脚本是同步后的最新代码。
-- **正式版签名**：`dist/FloatDo-android-release.apk`（约 3.2 MB）经 `zipalign` + `apksigner` 签名，`apksigner verify` 返回 `Verifies`（v2 / v3 签名方案，证书 DN `CN=FloatDo`，SHA-256 指纹 `a3ee09ea…b8ce34ab`）。
+- **构建**：`npm run android`（调试版）与 `npm run android:release`（正式版）均成功产出（Capacitor 8.7.2 / @capacitor/app 8.1.3 / AGP 8.13.0 / Gradle 8.14.3 / compileSdk 36 / minSdk 24）；用 `aapt2 dump badging` 核对过包名 `cn.floatdo.mobile`、应用名「浮光」、`INTERNET` 权限、`usesCleartextTraffic=true`、图标资源，以及 `assets/public` 里的手机端脚本是同步后的最新代码。
+- **正式版签名**：`dist/FloLight-android-release.apk`（约 3.2 MB）经 `zipalign` + `apksigner` 签名，`apksigner verify` 返回 `Verifies`（v2 / v3 签名方案，证书 DN `CN=FloLight`，SHA-256 指纹 `a3ee09ea…b8ce34ab`）。
 - **手机端界面与 WebDAV 同步**：在 390×820 的手机尺寸窗口里按真机流程实测通过 —— 添加「今天 / 明天」待办并正确分组、勾选完成、双击式点开编辑优先级；笔记新建 / 600ms 自动保存 / 置顶 / 返回列表；同步设置填 WebDAV → 测试连接「WebDAV 可读写」→ 立即同步「已上传本地改动」（云端出现 3 条待办 + 1 篇笔记）→ 模拟桌面端推送后再同步「已合并云端改动」（新任务与新笔记进入本地，本地改动保留）→ 本地新增待办后 3.5 秒自动同步到云端。截图见 `docs/screenshots/mobile-*.png`。
 - **单元测试**：`mobile/core.js` 的合并 / 快照逻辑与桌面端语义一致，`test/mobile_core.test.js` 覆盖。
 

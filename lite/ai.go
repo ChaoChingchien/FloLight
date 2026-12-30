@@ -291,7 +291,7 @@ func (a *Backend) aiContext() M {
 	return M{"today": today, "weekday": weekdays[int(time.Now().Weekday())], "tasks": tasks, "doneToday": doneToday, "notes": notes}
 }
 
-const aiSystemBase = "你是「浮签」里的 AI 工作助理，帮助用户管理待办、梳理笔记、安排工作节奏。回答使用简体中文，简洁、具体、可执行，不要空话套话，不要编造不存在的数据。"
+const aiSystemBase = "你是「浮光」里的 AI 工作助理，帮助用户管理待办、梳理笔记、安排工作节奏。回答使用简体中文，简洁、具体、可执行，不要空话套话，不要编造不存在的数据。"
 
 func contextToText(ctx M) string {
 	today := str(ctx["today"])

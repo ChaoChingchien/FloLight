@@ -1,8 +1,8 @@
 {
   "name": "floatdo",
-  "productName": "FloatDo",
+  "productName": "FloLight",
   "version": "1.0.0",
-  "description": "浮签 FloatDo — 常驻桌面的悬浮工作台（待办 / 笔记 / AI），支持滴答清单、工作筛选、多端同步、团队协作与安卓端。",
+  "description": "浮光 FloLight — 常驻桌面的悬浮工作台（待办 / 笔记 / AI），支持滴答清单、工作筛选、多端同步、团队协作与安卓端。",
   "main": "src/main/main.js",
   "private": true,
   "scripts": {

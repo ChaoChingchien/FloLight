@@ -1,4 +1,4 @@
-/* FloatDo widget renderer — vanilla JS, no framework, no network access. */
+/* FloLight widget renderer — vanilla JS, no framework, no network access. */
 (() => {
   'use strict';
 
@@ -906,7 +906,7 @@
     wrap.append(
       art,
       h('div', { class: 'empty-title' }, '让 AI 当你的工作搭档'),
-      h('div', { class: 'empty-sub' }, '接入你自己的大模型（本机 Magpie 一键接入，也支持 OpenAI、DeepSeek、通义千问、Kimi、Ollama 等），浮签就能帮你排优先级、拆解任务、整理笔记与会议录音。'),
+      h('div', { class: 'empty-sub' }, '接入你自己的大模型（本机 Magpie 一键接入，也支持 OpenAI、DeepSeek、通义千问、Kimi、Ollama 等），浮光就能帮你排优先级、拆解任务、整理笔记与会议录音。'),
       h('div', { class: 'empty-actions' }, h('button', { class: 'btn btn-primary', onclick: () => api.openSettings('ai') }, '去配置 AI 助手')),
     );
     return wrap;
@@ -1259,7 +1259,7 @@
         h('div', { class: 'focus-kicker' }, '专注计时'),
         h('div', { class: 'focus-title' }, '选一段时间，专心做眼前这一件事'),
         choices,
-        h('div', { class: 'focus-sub' }, '结束时浮签会弹系统通知；这一段里不打扰你'),
+        h('div', { class: 'focus-sub' }, '结束时浮光会弹系统通知；这一段里不打扰你'),
       );
     }
     const meta = [h('span', {}, `今天已完成 ${f.countToday || 0} 个专注`)];
@@ -1774,7 +1774,7 @@
       add('把工作待办放到桌面上', '在下方直接添加，或连接滴答清单，让工作清单一直浮在桌面。', actions);
       return wrap;
     }
-    add('还没有待办', d.connected ? '在下方添加一条，或在滴答清单里新建任务，浮签会自动拉取。' : '在下方写下第一条工作待办吧。');
+    add('还没有待办', d.connected ? '在下方添加一条，或在滴答清单里新建任务，浮光会自动拉取。' : '在下方写下第一条工作待办吧。');
     return wrap;
   }
 

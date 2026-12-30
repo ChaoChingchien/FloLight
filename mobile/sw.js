@@ -1,4 +1,4 @@
-/* FloatDo mobile service worker — 应用外壳离线可用（数据在 localStorage 中）
+/* FloLight mobile service worker — 应用外壳离线可用（数据在 localStorage 中）
    同源请求走「网络优先，失败用缓存」，这样更新部署后不会被旧缓存卡住。 */
 const CACHE = 'floatdo-mobile-v2';
 const SHELL = ['./', './index.html', './mobile.css', './app.js', './core.js', './manifest.webmanifest', './icon.png'];

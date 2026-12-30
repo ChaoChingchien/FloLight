@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Generate FloatDo icons (PNG + ICO) without third-party libraries.
+"""Generate FloLight icons (PNG + ICO) without third-party libraries.
 
 Design: rounded-square in warm terracotta with a white check mark.
 Run: python scripts/make_icons.py

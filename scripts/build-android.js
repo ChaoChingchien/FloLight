@@ -4,7 +4,7 @@
  * One-command Android debug APK build:
  *   1. npx cap sync android   (copy mobile/ assets + plugin config into the native project)
  *   2. gradlew assembleDebug  (with JDK 21 from Android Studio's bundled JBR if JAVA_HOME is unset)
- *   3. copy the APK to dist/FloatDo-android-debug.apk
+ *   3. copy the APK to dist/FloLight-android-debug.apk
  *
  * Usage: npm run android
  */
@@ -15,7 +15,7 @@ const path = require('node:path');
 
 const ROOT = path.resolve(__dirname, '..');
 const ANDROID_DIR = path.join(ROOT, 'android');
-const OUT_APK = path.join(ROOT, 'dist', 'FloatDo-android-debug.apk');
+const OUT_APK = path.join(ROOT, 'dist', 'FloLight-android-debug.apk');
 
 function firstExisting(list) {
   return list.find((p) => p && fs.existsSync(p)) || '';
@@ -85,7 +85,7 @@ function main() {
   fs.copyFileSync(apk, OUT_APK);
   const mb = (fs.statSync(OUT_APK).size / 1024 / 1024).toFixed(2);
   console.log(`\n[build-android] APK 已生成：${OUT_APK} (${mb} MB)`);
-  console.log('[build-android] 安装到手机：adb install -r dist/FloatDo-android-debug.apk，或把 APK 发到手机点击安装。');
+  console.log('[build-android] 安装到手机：adb install -r dist/FloLight-android-debug.apk，或把 APK 发到手机点击安装。');
 }
 
 main();

@@ -393,7 +393,7 @@ func (a *Backend) handleTeamSync() (string, error) {
 	if remote != nil {
 		snapRemote = normalizeTeamSnapshot(remote)
 		if snapRemote == nil {
-			return fail(&appErr{"团队文件格式不正确（不是浮签团队文件），已停止同步以免覆盖"})
+			return fail(&appErr{"团队文件格式不正确（不是浮光团队文件），已停止同步以免覆盖"})
 		}
 	}
 	local := []M{}

@@ -1,4 +1,4 @@
-/* FloatDo settings renderer — talks to the main process only through window.floatdo. */
+/* FloLight settings renderer — talks to the main process only through window.floatdo. */
 (() => {
   'use strict';
 
@@ -10,7 +10,7 @@
     general: ['常规', '外观、置顶、快捷键与开机启动'],
     dida: ['滴答清单', '连接滴答清单 / TickTick，把工作清单浮在桌面上'],
     filter: ['工作筛选', '决定哪些滴答清单任务有资格出现在浮窗里'],
-    sync: ['多端同步', '让几台电脑（和手机）共享浮签里的本地待办与笔记'],
+    sync: ['多端同步', '让几台电脑（和手机）共享浮光里的本地待办与笔记'],
     team: ['团队协作', '和同事共用一份团队文件：互相派发任务、回执进度，不用服务器'],
     ai: ['AI 助手', '接入你自己的大模型，让 AI 帮你排优先级、拆任务、整理笔记'],
     modules: ['模块', '按需开启功能：不想要的模块关掉后，像没装过一样'],
@@ -147,7 +147,7 @@
     for (const p of qsa('.page')) p.hidden = p.dataset.page !== tab;
     $('pageTitle').textContent = TABS[tab][0];
     $('pageSubtitle').textContent = TABS[tab][1];
-    document.title = `浮签 · 设置 — ${TABS[tab][0]}`;
+    document.title = `浮光 · 设置 — ${TABS[tab][0]}`;
     $('content').scrollTop = 0;
     if (tab === 'filter') {
       renderFilter();
@@ -166,7 +166,7 @@
   function renderAll() {
     if (!state) return;
     document.documentElement.dataset.theme = state.theme || state.config.theme;
-    document.title = `浮签 · 设置 — ${TABS[ui.tab][0]}`;
+    document.title = `浮光 · 设置 — ${TABS[ui.tab][0]}`;
     renderNavDots();
     renderGeneral();
     renderDida();
@@ -276,7 +276,7 @@
   function didaStatusInfo() {
     const d = state.dida;
     if (d.authPending) {
-      return { cls: 'busy', title: '等待授权…', parts: ['请在浏览器里完成授权，完成后会自动回到浮签。'] };
+      return { cls: 'busy', title: '等待授权…', parts: ['请在浏览器里完成授权，完成后会自动回到浮光。'] };
     }
     if (d.connected) {
       const parts = [];
@@ -1647,7 +1647,7 @@
       await call(api.openDataDir());
     });
     $('btnQuit').addEventListener('click', async () => {
-      if (!window.confirm('确定完全退出浮签吗？退出后不会再自动刷新滴答清单或同步，直到你再次打开它。')) return;
+      if (!window.confirm('确定完全退出浮光吗？退出后不会再自动刷新滴答清单或同步，直到你再次打开它。')) return;
       await api.quit();
     });
   }

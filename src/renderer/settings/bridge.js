@@ -1,5 +1,5 @@
 /*
- * FloatDo bridge: exposes the same window.floatdo API in the lightweight Go + WebView2 build.
+ * FloLight bridge: exposes the same window.floatdo API in the lightweight Go + WebView2 build.
  * In the Electron build the preload script has already defined window.floatdo, so this file is a no-op.
  * All calls go through a single bound Go method: Backend.Call(channel, argsJSON) -> JSON string.
  */
@@ -209,7 +209,7 @@
       bar.style.cssText =
         'position:fixed;top:0;left:0;right:0;height:26px;z-index:9999;--wails-draggable:drag;';
       const back = document.createElement('button');
-      back.textContent = '← 返回浮签';
+      back.textContent = '← 返回浮光';
       back.title = '返回待办浮窗';
       back.style.cssText =
         'position:fixed;top:34px;right:18px;z-index:10000;height:28px;padding:0 11px;border-radius:8px;border:1px solid rgba(0,0,0,.12);' +

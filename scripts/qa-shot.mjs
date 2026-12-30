@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * QA helper: capture screenshots of FloatDo's Electron windows through the Chrome DevTools Protocol.
+ * QA helper: capture screenshots of FloLight's Electron windows through the Chrome DevTools Protocol.
  *
  * Usage:
  *   node scripts/qa-shot.mjs <debugPort> <outDir> <what> [--target=regex] [--bg=#5b6b80] [--eval="js"] [--name=foo]

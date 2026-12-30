@@ -1,11 +1,11 @@
 'use strict';
 
 /**
- * 构建轻量版 FloatDo Lite（Go + Wails v2 + 系统 WebView2，复用同一套原生 HTML/CSS/JS 界面）。
+ * 构建轻量版 FloLight Lite（Go + Wails v2 + 系统 WebView2，复用同一套原生 HTML/CSS/JS 界面）。
  *
  * 用法：node scripts/build-lite.js
  * 前置：安装 Go 1.23+（脚本会自动在 PATH 以及 F:/tools/go/bin、C:/Program Files/Go/bin 里找 go）。
- * 产物：lite/build/FloatDoLite.exe（约 14 MB），并复制到 dist/FloatDo-Lite/FloatDoLite.exe。
+ * 产物：lite/build/FloLightLite.exe（约 14 MB），并复制到 dist/FloLight-Lite/FloLightLite.exe。
  */
 const fs = require('node:fs');
 const path = require('node:path');
@@ -58,7 +58,7 @@ copyDir(path.join(SRC_RENDERER, 'widget'), path.join(DIST_FE, 'widget'));
 copyDir(path.join(SRC_RENDERER, 'settings'), path.join(DIST_FE, 'settings'));
 fs.writeFileSync(
   path.join(DIST_FE, 'index.html'),
-  '<!doctype html>\n<html lang="zh-CN"><head><meta charset="utf-8" /><title>浮签</title><script>location.replace("/widget/index.html");</script></head><body></body></html>\n',
+  '<!doctype html>\n<html lang="zh-CN"><head><meta charset="utf-8" /><title>浮光</title><script>location.replace("/widget/index.html");</script></head><body></body></html>\n',
 );
 
 // 2. 找 Go 工具链
@@ -71,7 +71,7 @@ const ver = spawnSync(go, ['version'], { encoding: 'utf8' }).stdout.trim();
 log(`使用 ${ver}`);
 
 // 3. 编译（production 模式嵌入前端资源；-H windowsgui 去掉控制台窗口）
-const outExe = path.join(LITE, 'build', 'FloatDoLite.exe');
+const outExe = path.join(LITE, 'build', 'FloLightLite.exe');
 fs.mkdirSync(path.dirname(outExe), { recursive: true });
 const env = { ...process.env, GOFLAGS: '' };
 if (!env.GOPROXY) env.GOPROXY = 'https://proxy.golang.org,direct';
@@ -88,7 +88,7 @@ const size = fs.statSync(outExe).size;
 log(`编译完成：${path.relative(ROOT, outExe)}（${(size / 1024 / 1024).toFixed(1)} MB）`);
 
 // 4. 放到 dist 目录，方便直接取用
-const distDir = path.join(ROOT, 'dist', 'FloatDo-Lite');
+const distDir = path.join(ROOT, 'dist', 'FloLight-Lite');
 fs.mkdirSync(distDir, { recursive: true });
-fs.copyFileSync(outExe, path.join(distDir, 'FloatDoLite.exe'));
-log(`已复制到 ${path.relative(ROOT, path.join(distDir, 'FloatDoLite.exe'))}`);
+fs.copyFileSync(outExe, path.join(distDir, 'FloLightLite.exe'));
+log(`已复制到 ${path.relative(ROOT, path.join(distDir, 'FloLightLite.exe'))}`);

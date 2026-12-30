@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """Generate launcher icons + splash screens for the Capacitor Android project.
 
-Reuses the FloatDo design from make_icons.py (warm terracotta rounded square + white check).
+Reuses the FloLight design from make_icons.py (warm terracotta rounded square + white check).
 Run: python scripts/make_android_icons.py   (after `npx cap add android`)
 """
 import importlib.util

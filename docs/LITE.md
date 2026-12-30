@@ -1,4 +1,4 @@
-# 浮签轻量版 · FloatDo Lite（Go + Wails）
+# 浮光轻量版 · FloLight Lite（Go + Wails）
 
 Electron 版功能全，但 Chromium 运行时决定了安装包 100 MB+、常驻内存偏高。轻量版把桌面壳换成 **Go + Wails v2 + 系统自带的 WebView2**，**界面、数据文件、同步文件与 Electron 版完全复用**，只替换外壳与后端语言：
 
@@ -11,7 +11,7 @@ Electron 版功能全，但 Chromium 运行时决定了安装包 100 MB+、常�
 | 后端语言 | Node.js（`src/main/*.js`） | Go（`lite/*.go`），无 Python、无 CGO |
 | 手机端 / 安卓 APK | 保持不变（`mobile/` + Capacitor） | 保持不变 |
 
-产物：`dist/FloatDo-Lite/FloatDoLite.exe`（`npm run lite` 生成）。
+产物：`dist/FloLight-Lite/FloLightLite.exe`（`npm run lite` 生成）。
 
 ![轻量版待办](screenshots/lite-tasks.png)
 
@@ -23,8 +23,8 @@ Electron 版功能全，但 Chromium 运行时决定了安装包 100 MB+、常�
 
 - **一套界面**：`scripts/build-lite.js` 把 `src/renderer/widget`、`settings` 拷到 `lite/frontend/dist`（Wails `//go:embed` 打进 exe）。Electron 版通过 preload 注入 `window.floatdo`；轻量版由同目录的 `bridge.js` 提供**同样的 `window.floatdo` API**（Electron 下 preload 已存在时 bridge 自动跳过）。
 - **单一 IPC 入口**：`bridge.js` 把每次调用打包成 `Backend.Call(channel, argsJSON)`；Go 侧 `lite/app.go` 的 `dispatch()` 按 Electron 版相同的 channel 名分发（`task:add`、`sync:now`、`ai:chat`…）。状态更新通过 Wails 事件 `state` / `toast` 推送。
-- **同一份数据**：`lite/store.go` 直接读写 Electron 版的 `config.json` / `data.json` 字段与 LWW 合并语义（`projectId`、`status`、`tags`、`checklist`、`projects`、墓碑、30 天清理…），同步快照与手机端 / Electron 版互通。默认数据目录同为 `%APPDATA%\FloatDo`，也可用 `FLOATDO_DATA_DIR` 指定（便携 / QA）。密钥在轻量版里存在 `secrets.json`（见下方限制）。
-- **单窗口**：Wails v2 只有一个窗口，设置页不是新开窗口，而是把同一窗口放大到 1060×760 并导航到 `/settings/index.html?tab=…`；右上角「← 返回浮签」恢复浮窗尺寸与位置。
+- **同一份数据**：`lite/store.go` 直接读写 Electron 版的 `config.json` / `data.json` 字段与 LWW 合并语义（`projectId`、`status`、`tags`、`checklist`、`projects`、墓碑、30 天清理…），同步快照与手机端 / Electron 版互通。默认数据目录同为 `%APPDATA%\FloLight`，也可用 `FLOATDO_DATA_DIR` 指定（便携 / QA）。密钥在轻量版里存在 `secrets.json`（见下方限制）。
+- **单窗口**：Wails v2 只有一个窗口，设置页不是新开窗口，而是把同一窗口放大到 1060×760 并导航到 `/settings/index.html?tab=…`；右上角「← 返回浮光」恢复浮窗尺寸与位置。
 
 ## 已支持（与 Electron 版对齐）
 
@@ -34,7 +34,8 @@ Electron 版功能全，但 Chromium 运行时决定了安装包 100 MB+、常�
 - **滴答清单**：网页版 API 口令直接登录、OAuth（本地回环回调或手动粘贴回调地址）、拉取清单与任务、勾选回写、工作筛选（实时预览规则一致）。
 - **AI 助手**：OpenAI 兼容对话、今日简报 / 本周小结、任务拆解、笔记整理、连接测试、模型列表拉取（`/models?kind=all` 区分转写模型）、Magpie 本机网关探测、录音转写（`/audio/transcriptions`）与会议纪要 / 行动项 / 负责人解析。
 - **团队协作**：复用文件夹 / WebDAV / S3 的 `floatdo-team.json`，派发、回执、撤回、60 天墓碑清理。
-- **其他**：专注计时、习惯打卡、重复任务自动生成、到期顺延、数据导出 / 导入（JSON 备份）、清理已完成、复制到剪贴板、选择文件夹、打开数据目录、退出。
+- **其他**：专注计时、习惯打卡、重复任务自动生成、到期顺延、数据导出 / 导入（JSON 备份）、清理已完成、复制到剪贴板、选择文件夹、打开数据目录、退出；「设置 → 常规 → 悬浮窗 → 始终置顶」开关在轻量版同样生效（关闭后调用 `WindowSetAlwaysOnTop(false)`）。
+- **品牌更名与兼容**：原名「浮签 FloatDo」已改为「浮光 FloLight」；数据目录默认改为 `%APPDATA%\FloLight`，首次启动若发现旧目录 `%APPDATA%\FloatDo` 且新目录不存在会自动复制（跳过 WebView2 缓存）；`FLOATDO_DATA_DIR` 环境变量、同步文件名等内部标识保留以兼容已有数据。
 
 ## 轻量版暂未支持 / 已知差异
 
@@ -58,14 +59,14 @@ npm run lite
 # 等价于 node scripts/build-lite.js
 ```
 
-脚本流程：同步 `src/renderer` → `lite/frontend/dist` → `go build -tags desktop,production -ldflags "-H windowsgui -s -w"` → 输出 `lite/build/FloatDoLite.exe` 并复制到 `dist/FloatDo-Lite/FloatDoLite.exe`。首次编译需联网拉取 Wails v2 及其依赖（已写入 `lite/go.mod` / `go.sum`）。
+脚本流程：同步 `src/renderer` → `lite/frontend/dist` → `go build -tags desktop,production -ldflags "-H windowsgui -s -w"` → 输出 `lite/build/FloLightLite.exe` 并复制到 `dist/FloLight-Lite/FloLightLite.exe`。首次编译需联网拉取 Wails v2 及其依赖（已写入 `lite/go.mod` / `go.sum`）。
 
 运行：
 
 ```bash
-dist/FloatDo-Lite/FloatDoLite.exe
+dist/FloLight-Lite/FloLightLite.exe
 # 便携 / 多配置 / QA：
-FLOATDO_DATA_DIR=D:/floatdo-data dist/FloatDo-Lite/FloatDoLite.exe
+FLOATDO_DATA_DIR=D:/floatdo-data dist/FloLight-Lite/FloLightLite.exe
 ```
 
 ## 测试

@@ -1,4 +1,4 @@
-/* FloatDo mobile core — 与桌面端 src/main/sync/merge.js 相同的同步语义（LWW 合并 + 删除墓碑）。
+/* FloLight mobile core — 与桌面端 src/main/sync/merge.js 相同的同步语义（LWW 合并 + 删除墓碑）。
    浏览器里挂在 window.FloatDoCore，Node 里可 require 用于单测。 */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory();
