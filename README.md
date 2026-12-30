@@ -86,7 +86,7 @@ npm run package -- --zip   # 额外生成 zip 方便拷贝分发
 
 | 命令 | 作用 |
 |---|---|
-| `npm test` | 运行 106 个单元测试 / 端到端测试（无需 Electron 图形环境） |
+| `npm test` | 运行 107 个单元测试 / 端到端测试（无需 Electron 图形环境） |
 | `npm run icons` | 用纯 Python 标准库重新生成 `assets/` 下的图标（需要 Python 3） |
 
 ---

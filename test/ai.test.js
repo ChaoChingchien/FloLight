@@ -301,6 +301,16 @@ test('buildMeetingMessages injects today/tomorrow and the transcript', () => {
   assert.match(msgs[1].content, /小王你来跟法务确认条款/);
 });
 
+test('buildMeetingMessages derives tomorrow from ctx.today (year rollover)', () => {
+  const msgs = buildMeetingMessages('会议内容', { today: '2026-12-31' });
+  assert.match(msgs[0].content, /今天是 2026-12-31/);
+  assert.match(msgs[0].content, /明天是 2027-01-01/);
+  const fallback = buildMeetingMessages('会议内容');
+  assert.match(fallback[0].content, /今天是 \d{4}-\d{2}-\d{2}/);
+  assert.ok(!fallback[0].content.includes('TODAY'));
+  assert.ok(!fallback[0].content.includes('TOMORROW'));
+});
+
 test('parseMeeting handles plain JSON, fenced JSON and sloppy fields', () => {
   const plain = parseMeeting(JSON.stringify({
     title: '合同交付会',

@@ -5,7 +5,7 @@
  * 用户自带 API Key（保存在本机 safeStorage 里），请求直接发往用户填写的 Base URL，不经过任何中转服务。
  */
 
-const { parseDateStr, todayStr } = require('./util/dates');
+const { parseDateStr, todayStr, addDays } = require('./util/dates');
 
 /** 本机 Magpie 网关（https://usemagpie.ai）默认地址、端口与调用标识 */
 const MAGPIE_DEFAULT_PORT = 3425;
@@ -508,11 +508,9 @@ const MEETING_SYSTEM_TEMPLATE =
   '你是会议纪要助手。根据用户的录音转写稿（可能有口语、错别字和语音识别误差，请合理纠正）输出一个 JSON 对象，不要输出任何解释、前后缀或 Markdown 代码块标记。JSON 结构：{"title":"会议主题（12 字以内）","summary":"3~5 句话的会议摘要","decisions":["明确的决定或结论，1~5 条"],"actions":[{"title":"可立即执行的待办（不超过 40 字，动词开头）","assignee":"负责人姓名或称呼，没提到就填空字符串","due":"YYYY-MM-DD 或 null","priority":0-3}]}。要求：actions 只提取明确要做的下一步行动，3~8 条；负责人从转写里识别（如「小王你来跟」「@张三」「李四负责」），没提到就留空字符串；due 能推断出日期就写具体日期（今天是 TODAY，明天是 TOMORROW），推断不出填 null；priority 3 最高、0 普通。';
 
 function buildMeetingMessages(transcript, ctx = {}) {
-  const today = ctx.today || todayStr();
-  const d = new Date();
-  d.setDate(d.getDate() + 1);
-  const pad2 = (n) => String(n).padStart(2, '0');
-  const tomorrow = `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+  // "明天" 必须由 today 推算（而不是 new Date()），否则传入固定日期时跨天会前后矛盾
+  const today = parseDateStr(ctx.today) ? ctx.today : todayStr();
+  const tomorrow = addDays(today, 1);
   const sys = MEETING_SYSTEM_TEMPLATE.replace('TODAY', today).replace('TOMORROW', tomorrow);
   const body = String(transcript == null ? '' : transcript).trim().slice(0, 20000);
   return [
