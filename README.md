@@ -84,11 +84,11 @@ npm start
 
 | 成品 | 路径 | 说明 |
 |---|---|---|
-| **Windows 安装包（EXE）** | `dist/desktop/FloLight-Setup-1.0.0.exe`（约 116 MB） | 双击安装：桌面「浮光」快捷方式 + 开始菜单 + 卸载程序；可自选安装目录（默认装在当前用户，不需要管理员权限） |
-| **Windows 绿色版（EXE）** | `dist/FloLight-win32-x64/FloLight.exe` ／ 压缩包 `dist/FloLight-1.0.0-win32-x64.zip` | 解压即用、免安装：进入目录双击 `FloLight.exe` |
-| **安卓正式版 APK** | `dist/FloLight-android-release.apk`（约 3.2 MB） | release 构建 + 本机 keystore 签名（v2/v3），推荐装到手机 |
-| **安卓调试版 APK** | `dist/FloLight-android-debug.apk`（约 4 MB） | debug 签名，排查问题用 |
-| **桌面轻量版 EXE** | `dist/FloLight-Lite/FloLightLite.exe`（约 13 MB） | Go + Wails + 系统 WebView2，单文件免安装；`npm run lite` 重新构建 |
+| **Windows 安装包（EXE）** | `dist/desktop/FloLight-Setup-1.0.0.exe`（约 117 MB） | 双击安装：桌面「浮光」快捷方式 + 开始菜单 + 卸载程序；可自选安装目录（默认装在当前用户，不需要管理员权限） |
+| **Windows 绿色版（EXE）** | `dist/FloLight-win32-x64/FloLight.exe` ／ 压缩包 `dist/FloLight-1.0.0-win32-x64.zip`（约 149 MB） | 解压即用、免安装：进入目录双击 `FloLight.exe` |
+| **安卓正式版 APK** | `dist/FloLight-android-release.apk`（约 3.1 MB） | release 构建 + 本机 keystore 签名（v2/v3），推荐装到手机 |
+| **安卓调试版 APK** | `dist/FloLight-android-debug.apk`（约 4.3 MB） | debug 签名，排查问题用 |
+| **桌面轻量版 EXE** | `dist/FloLight-Lite/FloLightLite.exe`（约 13 MB）／ 压缩包 `dist/FloLight-Lite-1.0.0-win32-x64.zip`（约 5 MB） | Go + Wails + 系统 WebView2，单文件免安装；`npm run lite` 重新构建 |
 
 重新生成：
 
@@ -270,7 +270,7 @@ npm run android:release           # → dist/FloLight-android-release.apk（正�
 
 `mobile/` 是一套零依赖的手机端页面（待办 + 笔记 + WebDAV / S3 同步），与桌面端共用 `floatdo-sync.json`：
 
-- **安卓 APK（Capacitor 8 壳，已打包）**：直接安装 `dist/FloLight-android-release.apk`（约 3.2 MB，release 构建 + 本机签名）；排查问题可用 `dist/FloLight-android-debug.apk`。重新出包：`npm run android:release`（正式版）/ `npm run android`（调试版），会同步 `mobile/` 资源、调用 Gradle 出包并 (正式版) zipalign + 签名。壳内网络请求走原生 `CapacitorHttp`，群晖 WebDAV 等不返回 CORS 头的服务也能直连；已适配返回键（先关弹层 → 笔记退回待办 → 退出）、局域网明文 HTTP、自适应图标与暖纸启动图。
+- **安卓 APK（Capacitor 8 壳，已打包）**：直接安装 `dist/FloLight-android-release.apk`（约 3.1 MB，release 构建 + 本机签名）；排查问题可用 `dist/FloLight-android-debug.apk`。重新出包：`npm run android:release`（正式版）/ `npm run android`（调试版），会同步 `mobile/` 资源、调用 Gradle 出包并 (正式版) zipalign + 签名。壳内网络请求走原生 `CapacitorHttp`，群晖 WebDAV 等不返回 CORS 头的服务也能直连；已适配返回键（先关弹层 → 笔记退回待办 → 退出）、局域网明文 HTTP、自适应图标与暖纸启动图。
 - **免安装（PWA）**：把 `mobile/` 部署到任意 HTTPS 静态站点（或 `npx serve mobile` 后配合内网穿透），Android Chrome 打开后「添加到主屏幕」，可离线打开。S3 / R2 需给存储桶配置 CORS 规则（见 [docs/ANDROID.md](docs/ANDROID.md)）。
 - 同步设置里选 WebDAV 或 S3 后点「测试连接」「立即同步」；手机端每有改动 3.5 秒后自动同步，打开时也会自动拉取。
 - 手机端只覆盖本地待办、笔记与同步；滴答清单镜像、AI 工作台、团队协作、专注 / 习惯等扩展模块在桌面端。

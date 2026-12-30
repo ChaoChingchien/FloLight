@@ -5,13 +5,13 @@ Electron 版功能全，但 Chromium 运行时决定了安装包 100 MB+、常�
 | | Electron 完整版 | 轻量版 Lite |
 |---|---|---|
 | 桌面壳 | Chromium + Node.js | 系统 WebView2 + 原生 Go 后端 |
-| 发行体积 | 安装包约 116 MB / 绿色版约 150 MB | **单文件 EXE，约 13 MB** |
+| 发行体积 | 安装包约 117 MB / 绿色版压缩包约 149 MB | **单文件 EXE，约 13 MB（压缩包约 5 MB）** |
 | 空闲内存（含 WebView2 子进程） | 约 150–250 MB | 约 80–130 MB（共用系统 WebView2，不再带一整套 Chromium） |
 | 界面 | `src/renderer` 原生 HTML/CSS/JS | **同一套界面**（`src/renderer`，构建时拷贝进 `lite/frontend/dist`） |
 | 后端语言 | Node.js（`src/main/*.js`） | Go（`lite/*.go`），无 Python、无 CGO |
 | 手机端 / 安卓 APK | 保持不变（`mobile/` + Capacitor） | 保持不变 |
 
-产物：`dist/FloLight-Lite/FloLightLite.exe`（`npm run lite` 生成）。
+产物：`dist/FloLight-Lite/FloLightLite.exe`（`npm run lite` 生成），压缩包 `dist/FloLight-Lite-1.0.0-win32-x64.zip`。
 
 ![轻量版待办](screenshots/lite-tasks.png)
 

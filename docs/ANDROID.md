@@ -3,8 +3,8 @@
 浮光的手机端是一套放在 `mobile/` 目录里的纯前端应用（原生 HTML / CSS / JS，无构建步骤），同一份代码有两种用法：
 
 1. **安卓 APK（推荐，当前已打包）**：用 Capacitor 8 把 `mobile/` 打进安卓壳。仓库里已经带上了 `android/` 原生工程（Capacitor 模板 + 浮光图标 / 启动图 + 返回键处理），已经构建好两款可直接安装的成品：
-   - `dist/FloLight-android-release.apk`（约 3.2 MB，**推荐**）：release 构建 + 本机自签名（v2/v3 签名），日常安装用这个；
-   - `dist/FloLight-android-debug.apk`（约 4 MB）：debug 签名，排查问题用。
+   - `dist/FloLight-android-release.apk`（约 3.1 MB，**推荐**）：release 构建 + 本机自签名（v2/v3 签名），日常安装用这个；
+   - `dist/FloLight-android-debug.apk`（约 4.3 MB）：debug 签名，排查问题用。
 
    重新出包：
    ```bash
@@ -120,7 +120,7 @@ cd android
 **已做**
 
 - **构建**：`npm run android`（调试版）与 `npm run android:release`（正式版）均成功产出（Capacitor 8.7.2 / @capacitor/app 8.1.3 / AGP 8.13.0 / Gradle 8.14.3 / compileSdk 36 / minSdk 24）；用 `aapt2 dump badging` 核对过包名 `cn.floatdo.mobile`、应用名「浮光」、`INTERNET` 权限、`usesCleartextTraffic=true`、图标资源，以及 `assets/public` 里的手机端脚本是同步后的最新代码。
-- **正式版签名**：`dist/FloLight-android-release.apk`（约 3.2 MB）经 `zipalign` + `apksigner` 签名，`apksigner verify` 返回 `Verifies`（v2 / v3 签名方案，证书 DN `CN=FloLight`，SHA-256 指纹 `a3ee09ea…b8ce34ab`）。
+- **正式版签名**：`dist/FloLight-android-release.apk`（约 3.1 MB）经 `zipalign` + `apksigner` 签名，`apksigner verify` 返回 `Verifies`（v2 / v3 签名方案，SHA-256 指纹 `a3ee09ea…b8ce34ab`）。证书 DN 仍为 `CN=FloatDo`（沿用旧 keystore，保证已装旧版可直接覆盖升级；品牌显示名已是「浮光」）。
 - **手机端界面与 WebDAV 同步**：在 390×820 的手机尺寸窗口里按真机流程实测通过 —— 添加「今天 / 明天」待办并正确分组、勾选完成、双击式点开编辑优先级；笔记新建 / 600ms 自动保存 / 置顶 / 返回列表；同步设置填 WebDAV → 测试连接「WebDAV 可读写」→ 立即同步「已上传本地改动」（云端出现 3 条待办 + 1 篇笔记）→ 模拟桌面端推送后再同步「已合并云端改动」（新任务与新笔记进入本地，本地改动保留）→ 本地新增待办后 3.5 秒自动同步到云端。截图见 `docs/screenshots/mobile-*.png`。
 - **单元测试**：`mobile/core.js` 的合并 / 快照逻辑与桌面端语义一致，`test/mobile_core.test.js` 覆盖。
 
