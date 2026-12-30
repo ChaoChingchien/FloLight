@@ -42,6 +42,14 @@ const MODULES = [
     id: 'matrix', name: '四象限矩阵', kind: 'ext', tab: null, defaultOn: false,
     desc: '把当前待办按「重要 × 紧急」分到四个象限，一眼看清先做哪件事；在象限里也能直接勾选完成。',
   },
+  {
+    id: 'projects', name: '多项目', kind: 'ext', tab: null, defaultOn: false,
+    desc: '给本地待办分组到不同项目：浮窗顶部出现项目筛选条，可新建 / 删除项目，任务可归属项目；新任务自动归到当前选中的项目。关掉后：项目条消失，任务按原样保留。',
+  },
+  {
+    id: 'kanban', name: '看板视图', kind: 'ext', tab: null, defaultOn: false,
+    desc: '浮窗新增「看板」视图：本机待办按「待办 / 进行中 / 已完成」三列展示，可拖拽或点按钮推进；配合「多项目」可只看某个项目的看板。',
+  },
 ];
 
 /** 某个模块当前是否启用（旧配置里没有 modules 字段时按默认值：基础模块开、扩展模块关） */

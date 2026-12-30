@@ -81,6 +81,7 @@
     notesHint: $('notesHint'),
     aiBar: $('aiBar'),
     aiHint: $('aiHint'),
+    projectBar: $('projectBar'),
     noteEditor: $('noteEditor'),
     neBack: $('neBack'),
     nePolish: $('nePolish'),
@@ -137,6 +138,13 @@
     aiBusy: false,
     aiStick: true,
     meeting: null,
+    /** 多项目模块：当前项目筛选，'' = 全部 */
+    projectId: '',
+    projectAdding: false,
+    projectDraft: '',
+    /** 看板拖拽中的任务 */
+    drag: null,
+    boardBusy: false,
   };
 
   // ---------------------------------------------------------------------
@@ -265,8 +273,18 @@
   // Renderers
   // ---------------------------------------------------------------------
   /** 视图 → 对应模块（待办永远可用；其它视图跟随模块开关） */
-  const VIEW_MODULE = { notes: 'notes', ai: 'ai', focus: 'focus', habits: 'habits', matrix: 'matrix' };
-  const VIEW_LABEL = { notes: '笔记', ai: 'AI 助手', focus: '专注计时', habits: '习惯打卡', matrix: '四象限矩阵' };
+  const VIEW_MODULE = { notes: 'notes', ai: 'ai', focus: 'focus', habits: 'habits', matrix: 'matrix', board: 'kanban' };
+  const VIEW_LABEL = { notes: '笔记', ai: 'AI 助手', focus: '专注计时', habits: '习惯打卡', matrix: '四象限矩阵', board: '看板' };
+
+  const PROJECT_COLORS = ['#D9552A', '#3B82F6', '#10B981', '#8B5CF6', '#F59E0B', '#EC4899', '#14B8A6', '#64748B'];
+  function projectById(id) {
+    return ((state && state.projects) || []).find((p) => p.id === id) || null;
+  }
+  /** 当前选中的项目是否还存在（被删掉或模块关闭时自动回到全部） */
+  function activeProjectId() {
+    if (!modOn('projects') || !ui.projectId) return '';
+    return projectById(ui.projectId) ? ui.projectId : '';
+  }
 
   function modOn(id) {
     return !!(state && state.modules && state.modules[id]);
@@ -294,10 +312,13 @@
     document.body.classList.toggle('view-focus', view === 'focus');
     document.body.classList.toggle('view-habits', view === 'habits');
     document.body.classList.toggle('view-matrix', view === 'matrix');
+    document.body.classList.toggle('view-board', view === 'board');
     document.body.classList.toggle('editing-note', view === 'notes' && !!ui.noteId);
+    els.projectBar.hidden = true;
 
     const todayS = todayStr();
     const now = Date.now();
+    const activeProj = projectById(activeProjectId());
 
     els.quickAdd.placeholder =
       view === 'notes'
@@ -306,7 +327,13 @@
           ? '问 AI：今天先做什么？'
           : view === 'habits'
             ? '添加习惯（如：喝水），回车保存'
-            : '添加工作待办，回车保存';
+            : view === 'board'
+              ? activeProj
+                ? `添加到「${activeProj.name}」，回车保存`
+                : '添加到看板，回车保存'
+              : activeProj
+                ? `添加到「${activeProj.name}」，回车保存`
+                : '添加工作待办，回车保存';
     els.btnAdd.innerHTML = svg(view === 'ai' ? 'send' : 'plus', 15, 2.3);
     renderSync();
     renderModeSeg();
@@ -316,6 +343,7 @@
     else if (view === 'focus') renderFocusView();
     else if (view === 'habits') renderHabitsView(todayS);
     else if (view === 'matrix') renderMatrixView(todayS, now);
+    else if (view === 'board') renderBoardView(todayS, now);
     else renderTasksView(todayS, now);
 
     renderPill(todayS, now);
@@ -343,10 +371,14 @@
     els.list.hidden = false;
     renderTabs(todayS);
     renderProgress(todayS);
+    if (modOn('projects')) renderProjectBar(els.projectBar);
 
     const prevScroll = els.list.scrollTop;
     const tab = state.config.widget.tab;
+    const pid = activeProjectId();
+    if (pid !== ui.projectId) ui.projectId = pid;
     let tasks = state.tasks;
+    if (pid) tasks = tasks.filter((t) => t.source === 'local' && t.projectId === pid);
     if (tab === 'today') tasks = tasks.filter((t) => t.due && t.due <= todayS);
     else if (tab === 'important') tasks = tasks.filter((t) => t.priority >= 2);
 
@@ -1365,6 +1397,279 @@
     els.list.append(grid);
   }
 
+  // ---------------------------------------------------------------------
+  // 可选模块：多项目（项目筛选条）+ 看板视图（三列）
+  // ---------------------------------------------------------------------
+  function renderProjectBar(container) {
+    container.textContent = '';
+    container.hidden = false;
+    const projects = state.projects || [];
+    const counts = new Map();
+    for (const t of state.tasks) {
+      if (t.source === 'local' && t.projectId) counts.set(t.projectId, (counts.get(t.projectId) || 0) + 1);
+    }
+    const pid = activeProjectId();
+    const mkChip = (id, label, color, count, active, deletable) => {
+      const chip = h('button', {
+        class: `project-chip${active ? ' active' : ''}`,
+        title: deletable ? `项目：${label}（点 × 删除，任务会保留为未归属）` : label,
+        onclick: () => {
+          ui.projectId = id;
+          ui.projectAdding = false;
+          ui.projectDraft = '';
+          render();
+        },
+      });
+      if (color) {
+        const dot = h('i', { class: 'project-dot' });
+        dot.style.background = color;
+        chip.append(dot);
+      }
+      chip.append(h('span', { class: 'project-name' }, label));
+      if (count) chip.append(h('span', { class: 'project-count' }, String(count)));
+      if (deletable) {
+        const x = h('span', { class: 'project-x', title: '删除项目', 'aria-label': `删除项目：${label}` });
+        x.textContent = '×';
+        x.addEventListener('click', (e) => {
+          e.stopPropagation();
+          deleteProject(id);
+        });
+        chip.append(x);
+      }
+      return chip;
+    };
+
+    const chips = h('div', { class: 'project-chips' });
+    chips.append(mkChip('', '全部', null, 0, pid === '', false));
+    for (const p of projects) {
+      chips.append(mkChip(p.id, p.name, p.color || PROJECT_COLORS[0], counts.get(p.id) || 0, pid === p.id, true));
+    }
+    if (ui.projectAdding) {
+      const input = h('input', {
+        class: 'project-new-input',
+        type: 'text',
+        maxlength: 60,
+        placeholder: '项目名称',
+        value: ui.projectDraft || '',
+        oninput: (e) => {
+          ui.projectDraft = e.target.value;
+        },
+        onkeydown: (e) => {
+          if (e.isComposing || e.keyCode === 229) return;
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            submitNewProject();
+          } else if (e.key === 'Escape') {
+            e.preventDefault();
+            ui.projectAdding = false;
+            ui.projectDraft = '';
+            render();
+          }
+        },
+      });
+      const save = h('button', { class: 'project-add-save', title: '保存项目', onclick: () => submitNewProject() }, '保存');
+      chips.append(input, save);
+      setTimeout(() => {
+        try {
+          input.focus();
+        } catch {
+          /* ignore */
+        }
+      }, 20);
+    } else {
+      const add = h('button', {
+        class: 'project-chip project-add',
+        title: '新建项目',
+        'aria-label': '新建项目',
+        onclick: () => {
+          ui.projectAdding = true;
+          ui.projectDraft = '';
+          render();
+        },
+      }, '+');
+      chips.append(add);
+    }
+    container.append(chips);
+  }
+
+  async function submitNewProject() {
+    const name = String(ui.projectDraft || '').replace(/\s+/g, ' ').trim();
+    if (!name) {
+      ui.projectAdding = false;
+      ui.projectDraft = '';
+      render();
+      return;
+    }
+    const res = await api.projects.add({ name });
+    if (!res || !res.ok) {
+      showToast((res && res.error) || '创建失败', 'error', 2600);
+      return;
+    }
+    ui.projectAdding = false;
+    ui.projectDraft = '';
+    if (res.id) ui.projectId = res.id;
+    if (res.toast) showToast(res.toast, 'success', 2000);
+    render();
+  }
+
+  async function deleteProject(id) {
+    const res = await api.projects.remove(id);
+    if (!res || !res.ok) {
+      showToast((res && res.error) || '删除失败', 'error', 2600);
+      return;
+    }
+    if (ui.projectId === id) ui.projectId = '';
+    if (res.toast) showToast(res.toast, 'info', 2600);
+  }
+
+  const BOARD_COLS = [
+    { key: 'todo', title: '待办' },
+    { key: 'doing', title: '进行中' },
+    { key: 'done', title: '已完成' },
+  ];
+
+  function boardStatusOf(t) {
+    if (t.done) return 'done';
+    return t.status === 'doing' ? 'doing' : 'todo';
+  }
+
+  async function moveBoardTask(id, from, to) {
+    if (!id || !to || from === to || ui.boardBusy) return;
+    ui.boardBusy = true;
+    try {
+      let res;
+      if (to === 'done') {
+        res = await api.taskToggle(id, true);
+      } else if (from === 'done') {
+        res = await api.taskToggle(id, false);
+        if (res && res.ok) {
+          const r2 = await api.taskUpdate(id, { status: to === 'doing' ? 'doing' : '' });
+          if (r2 && !r2.ok) res = r2;
+        }
+      } else {
+        res = await api.taskUpdate(id, { status: to === 'doing' ? 'doing' : '' });
+      }
+      if (res && !res.ok) showToast(res.error || '操作失败', 'error', 2800);
+      else if (res && res.toast) showToast(res.toast, 'success', 2400);
+    } finally {
+      ui.boardBusy = false;
+    }
+  }
+
+  function renderBoardCard(t, colKey, todayS, now) {
+    const card = h('div', {
+      class: `kb-card kb-card-${colKey}${ui.drag && ui.drag.id === t.id ? ' dragging' : ''}`,
+      draggable: 'true',
+      dataset: { id: t.id, status: colKey },
+    });
+    card.addEventListener('dragstart', (e) => {
+      ui.drag = { id: t.id, from: colKey };
+      try {
+        e.dataTransfer.setData('text/plain', t.id);
+        e.dataTransfer.effectAllowed = 'move';
+      } catch {
+        /* ignore */
+      }
+      card.classList.add('dragging');
+    });
+    card.addEventListener('dragend', () => {
+      ui.drag = null;
+      card.classList.remove('dragging');
+    });
+    card.append(h('div', { class: 'kb-card-title', title: t.notes || t.title }, t.title));
+    const metas = h('div', { class: 'kb-card-meta' });
+    if (modOn('projects') && t.projectId) {
+      const p = projectById(t.projectId);
+      if (p) {
+        const dot = h('i');
+        dot.style.background = p.color || PROJECT_COLORS[0];
+        metas.append(h('span', { class: 'meta-project', title: `项目：${p.name}` }, dot, p.name));
+      }
+    }
+    const meta = dueMeta(t, todayS, now);
+    if (meta) metas.append(h('span', { class: `kb-due ${meta.cls || ''}` }, meta.label));
+    if (t.assignee) metas.append(h('span', { class: 'kb-assignee' }, `@${t.assignee}`));
+    if (metas.childNodes.length) card.append(metas);
+    const nextKey = colKey === 'todo' ? 'doing' : colKey === 'doing' ? 'done' : 'todo';
+    const label = colKey === 'todo' ? '开始' : colKey === 'doing' ? '完成' : '撤销';
+    const actTitle = colKey === 'todo' ? '移到「进行中」' : colKey === 'doing' ? '标记完成' : '撤销完成，回到「待办」';
+    const act = h('button', {
+      class: 'kb-act',
+      title: actTitle,
+      'aria-label': actTitle,
+      onclick: async (e) => {
+        e.stopPropagation();
+        await moveBoardTask(t.id, colKey, nextKey);
+      },
+    }, label);
+    card.append(act);
+    return card;
+  }
+
+  function renderBoardView(todayS, now) {
+    els.notesBar.hidden = true;
+    els.aiBar.hidden = true;
+    els.noteEditor.hidden = true;
+    els.list.hidden = false;
+    els.list.textContent = '';
+    els.footnote.textContent = '拖拽卡片换列，或点「开始 / 完成 / 撤销」';
+    const pid = activeProjectId();
+    if (pid !== ui.projectId) ui.projectId = pid;
+    const wrap = h('div', { class: 'kb-view' });
+    if (modOn('projects')) {
+      const bar = h('div', { class: 'project-bar kb-projects' });
+      wrap.append(bar);
+      renderProjectBar(bar);
+    }
+    const open = state.tasks.filter((t) => t.source === 'local' && (!pid || t.projectId === pid));
+    const done = (state.boardDone || []).filter((t) => !pid || t.projectId === pid);
+    const buckets = { todo: [], doing: [], done: done.slice() };
+    for (const t of open) buckets[boardStatusOf(t)].push(t);
+    buckets.todo.sort(cmpTask);
+    buckets.doing.sort(cmpTask);
+    const cols = h('div', { class: 'kb-cols' });
+    for (const c of BOARD_COLS) {
+      const col = h('div', { class: `kb-col kb-col-${c.key}`, dataset: { status: c.key } });
+      col.append(
+        h('div', { class: 'kb-head' }, h('span', { class: 'kb-title' }, c.title), h('span', { class: 'kb-count' }, String(buckets[c.key].length))),
+      );
+      const cards = h('div', { class: 'kb-cards' });
+      for (const t of buckets[c.key]) cards.append(renderBoardCard(t, c.key, todayS, now));
+      if (!buckets[c.key].length) cards.append(h('div', { class: 'kb-empty' }, c.key === 'done' ? '还没有完成的任务' : '暂无任务'));
+      col.append(cards);
+      col.addEventListener('dragover', (e) => {
+        e.preventDefault();
+        try {
+          e.dataTransfer.dropEffect = 'move';
+        } catch {
+          /* ignore */
+        }
+        col.classList.add('dragover');
+      });
+      col.addEventListener('dragleave', (e) => {
+        if (!col.contains(e.relatedTarget)) col.classList.remove('dragover');
+      });
+      col.addEventListener('drop', (e) => {
+        e.preventDefault();
+        col.classList.remove('dragover');
+        const d = ui.drag;
+        ui.drag = null;
+        let id = d && d.id;
+        if (!id) {
+          try {
+            id = e.dataTransfer && e.dataTransfer.getData('text/plain');
+          } catch {
+            id = '';
+          }
+        }
+        if (id) moveBoardTask(id, d ? d.from : '', c.key);
+      });
+      cols.append(col);
+    }
+    wrap.append(cols);
+    els.list.append(wrap);
+  }
+
   function renderSync() {
     if (!modOn('sync')) {
       els.btnSync.hidden = true;
@@ -1494,6 +1799,14 @@
       r.innerHTML = svg('repeat', 10, 2.2);
       metas.push(r);
     }
+    if (modOn('projects') && task.source === 'local' && task.projectId) {
+      const p = projectById(task.projectId);
+      if (p) {
+        const dot = h('i');
+        dot.style.background = p.color || PROJECT_COLORS[0];
+        metas.push(h('span', { class: 'meta-project', title: `项目：${p.name}` }, dot, p.name));
+      }
+    }
     const tags = task.tags || [];
     for (const tag of tags.slice(0, 3)) metas.push(h('span', { class: 'meta-tag' }, `#${tag}`));
     if (tags.length > 3) metas.push(h('span', { class: 'meta-tag' }, `+${tags.length - 3}`));
@@ -1590,6 +1903,28 @@
         }
       },
     });
+    let projectSel = null;
+    if (modOn('projects')) {
+      projectSel = h('select', {
+        class: 'editor-project',
+        title: '所属项目',
+        onchange: (e) => {
+          d.projectId = e.target.value;
+        },
+      });
+      const none = document.createElement('option');
+      none.value = '';
+      none.textContent = '未归属项目';
+      if (!d.projectId) none.selected = true;
+      projectSel.append(none);
+      for (const p of state.projects || []) {
+        const o = document.createElement('option');
+        o.value = p.id;
+        o.textContent = p.name;
+        if (d.projectId === p.id) o.selected = true;
+        projectSel.append(o);
+      }
+    }
     let repeatSel = null;
     if (modOn('repeat')) {
       repeatSel = h('select', {
@@ -1609,6 +1944,7 @@
     }
     const row = h('div', { class: 'editor-row' }, date, sel);
     if (repeatSel) row.append(repeatSel);
+    if (projectSel) row.append(projectSel);
     const actions = h(
       'div',
       { class: 'editor-actions' },
@@ -1785,7 +2121,7 @@
   function startEdit(task) {
     if (ui.editingId === task.id) return;
     ui.editingId = task.id;
-    ui.editDraft = { title: task.title, due: task.due || '', priority: task.priority || 0, assignee: task.assignee || '', repeat: task.repeat || '' };
+    ui.editDraft = { title: task.title, due: task.due || '', priority: task.priority || 0, assignee: task.assignee || '', repeat: task.repeat || '', projectId: task.projectId || '' };
     render();
   }
 
@@ -1805,6 +2141,7 @@
     }
     const patch = { title, due: d.due || null, priority: d.priority, assignee: (d.assignee || '').trim() };
     if (modOn('repeat')) patch.repeat = d.repeat || '';
+    if (modOn('projects')) patch.projectId = d.projectId || '';
     const res = await api.taskUpdate(id, patch);
     if (!res.ok) {
       showToast(res.error || '保存失败', 'error', 3000);
@@ -1820,7 +2157,7 @@
   // ---------------------------------------------------------------------
   async function setView(view) {
     if (!state) return;
-    const known = ['tasks', 'notes', 'ai', 'focus', 'habits', 'matrix'];
+    const known = ['tasks', 'notes', 'ai', 'focus', 'habits', 'matrix', 'board'];
     let next = known.includes(view) ? view : 'tasks';
     if (!viewAllowed(next)) {
       showToast(`「${VIEW_LABEL[next] || next}」模块没有启用：到「设置 → 模块」里打开`, 'info', 2800);
@@ -2059,7 +2396,12 @@
       return;
     }
     ui.adding = true;
-    const res = await api.taskAdd({ title: text, due: due || null });
+    const payload = { title: text, due: due || null };
+    if (modOn('projects')) {
+      const pid = activeProjectId();
+      if (pid) payload.projectId = pid;
+    }
+    const res = await api.taskAdd(payload);
     ui.adding = false;
     if (!res.ok) {
       showToast(res.error || '添加失败', 'error', 2800);

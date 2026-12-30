@@ -6,7 +6,7 @@ const fsp = fs.promises;
 const path = require('node:path');
 const { safeStorage } = require('electron');
 const { DEFAULT_FILTER, normalizeFilter } = require('./dida/filter');
-const { normalizeTask, normalizeNote } = require('./sync/merge');
+const { normalizeTask, normalizeNote, normalizeProject, PROJECT_COLORS, cleanProjectColor } = require('./sync/merge');
 const { normalizeDispatch } = require('./team');
 const { isDateStr, todayStr, REPEAT_OPTIONS } = require('./util/dates');
 
@@ -55,6 +55,8 @@ const DEFAULT_CONFIG = {
     habits: false,
     repeat: false,
     matrix: false,
+    projects: false,
+    kanban: false,
   },
   sync: {
     provider: 'off',
@@ -173,6 +175,7 @@ class Store {
     this.config = clone(DEFAULT_CONFIG);
     this.tasks = [];
     this.notes = [];
+    this.projects = [];
     this.habits = [];
     this.team = { dispatches: [] };
     this.dida = { tasks: [], lists: [], fetchedAt: 0 };
@@ -219,6 +222,7 @@ class Store {
       const raw = JSON.parse(await fsp.readFile(this.dataFile, 'utf8'));
       this.tasks = Array.isArray(raw.tasks) ? raw.tasks.map(normalizeTask).filter(Boolean) : [];
       this.notes = Array.isArray(raw.notes) ? raw.notes.map(normalizeNote).filter(Boolean) : [];
+      this.projects = Array.isArray(raw.projects) ? raw.projects.map(normalizeProject).filter(Boolean) : [];
       this.habits = Array.isArray(raw.habits) ? raw.habits.map(normalizeHabit).filter(Boolean) : [];
       this.team = {
         dispatches: raw.team && Array.isArray(raw.team.dispatches) ? raw.team.dispatches.map(normalizeDispatch).filter(Boolean) : [],
@@ -234,6 +238,7 @@ class Store {
     } catch {
       this.tasks = [];
       this.notes = [];
+      this.projects = [];
       this.habits = [];
       this.team = { dispatches: [] };
       this.dida = { tasks: [], lists: [], fetchedAt: 0 };
@@ -304,7 +309,7 @@ class Store {
 
   async saveData() {
     this.dirty = false;
-    const out = { version: 1, tasks: this.tasks, notes: this.notes, habits: this.habits, team: this.team, dida: this.dida, meta: this.meta };
+    const out = { version: 1, tasks: this.tasks, notes: this.notes, projects: this.projects, habits: this.habits, team: this.team, dida: this.dida, meta: this.meta };
     await writeAtomic(this.dataFile, JSON.stringify(out));
   }
 
@@ -416,7 +421,7 @@ class Store {
     this.meta.localUpdatedAt = Date.now();
   }
 
-  addTask({ title, due, priority, notes, assignee, repeat } = {}) {
+  addTask({ title, due, priority, notes, assignee, repeat, projectId, status } = {}) {
     const t = String(title == null ? '' : title).replace(/\s+/g, ' ').trim().slice(0, 300);
     if (!t) throw new Error('任务内容不能为空');
     const now = Date.now();
@@ -430,6 +435,8 @@ class Store {
       priority: [0, 1, 2, 3].includes(priority) ? priority : 0,
       assignee: typeof assignee === 'string' ? assignee.replace(/\s+/g, ' ').trim().slice(0, 40) : '',
       repeat: REPEAT_OPTIONS.includes(repeat) ? repeat : '',
+      projectId: typeof projectId === 'string' ? projectId.slice(0, 80) : '',
+      status: ['todo', 'doing'].includes(status) ? status : '',
       createdAt: now,
       updatedAt: now,
       deleted: false,
@@ -459,6 +466,8 @@ class Store {
     if ('priority' in patch) t.priority = [0, 1, 2, 3].includes(patch.priority) ? patch.priority : 0;
     if ('assignee' in patch) t.assignee = typeof patch.assignee === 'string' ? patch.assignee.replace(/\s+/g, ' ').trim().slice(0, 40) : '';
     if ('repeat' in patch) t.repeat = REPEAT_OPTIONS.includes(patch.repeat) ? patch.repeat : '';
+    if ('projectId' in patch) t.projectId = typeof patch.projectId === 'string' ? patch.projectId.slice(0, 80) : '';
+    if ('status' in patch) t.status = ['todo', 'doing'].includes(patch.status) ? patch.status : '';
     t.updatedAt = Date.now();
     this._touch();
     this.scheduleDataSave();
@@ -551,6 +560,75 @@ class Store {
 
   replaceLocalTasks(list) {
     this.tasks = list.map(normalizeTask).filter(Boolean);
+    this.scheduleDataSave();
+  }
+
+  // ---------- 项目（项目模块） ----------
+
+  addProject({ name, color } = {}) {
+    const n = String(name == null ? '' : name).replace(/\s+/g, ' ').trim().slice(0, 60);
+    if (!n) throw new Error('项目名称不能为空');
+    if (this.projects.some((p) => !p.deleted && p.name === n)) throw new Error('已经有同名的项目了');
+    const now = Date.now();
+    const proj = {
+      id: crypto.randomUUID(),
+      name: n,
+      color: cleanProjectColor(color || PROJECT_COLORS[this.projects.filter((p) => !p.deleted).length % PROJECT_COLORS.length]),
+      createdAt: now,
+      updatedAt: now,
+      deleted: false,
+      deletedAt: null,
+      order: this.projects.length ? Math.max(...this.projects.map((p) => p.order || 0)) + 1 : 1,
+    };
+    this.projects.push(proj);
+    this._touch();
+    this.scheduleDataSave();
+    return proj;
+  }
+
+  findProject(id) {
+    return this.projects.find((p) => p.id === id && !p.deleted) || null;
+  }
+
+  updateProject(id, patch = {}) {
+    const p = this.findProject(id);
+    if (!p) throw new Error('项目不存在或已删除');
+    if ('name' in patch) {
+      const n = String(patch.name == null ? '' : patch.name).replace(/\s+/g, ' ').trim().slice(0, 60);
+      if (!n) throw new Error('项目名称不能为空');
+      if (this.projects.some((x) => x.id !== id && !x.deleted && x.name === n)) throw new Error('已经有同名的项目了');
+      p.name = n;
+    }
+    if ('color' in patch) p.color = cleanProjectColor(patch.color);
+    p.updatedAt = Date.now();
+    this._touch();
+    this.scheduleDataSave();
+    return p;
+  }
+
+  /** 删除项目：项目记为墓碑（参与同步），原本属于它的任务回到「未归属」，任务本身不删。 */
+  deleteProject(id) {
+    const p = this.findProject(id);
+    if (!p) throw new Error('项目不存在或已删除');
+    const now = Date.now();
+    p.deleted = true;
+    p.deletedAt = now;
+    p.updatedAt = now;
+    let moved = 0;
+    for (const t of this.tasks) {
+      if (!t.deleted && t.projectId === id) {
+        t.projectId = '';
+        t.updatedAt = now;
+        moved++;
+      }
+    }
+    this._touch();
+    this.scheduleDataSave();
+    return moved;
+  }
+
+  replaceLocalProjects(list) {
+    this.projects = (list || []).map(normalizeProject).filter(Boolean);
     this.scheduleDataSave();
   }
 

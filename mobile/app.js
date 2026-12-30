@@ -51,7 +51,7 @@
     };
   }
 
-  const state = { tasks: [], notes: [], sync: defaultSync() };
+  const state = { tasks: [], notes: [], projects: [], sync: defaultSync() };
   const ui = {
     view: 'tasks',
     due: null,
@@ -72,6 +72,7 @@
       const raw = JSON.parse(localStorage.getItem(STORE_KEY) || '{}');
       state.tasks = (Array.isArray(raw.tasks) ? raw.tasks : []).map(Core.normalizeTask).filter(Boolean);
       state.notes = (Array.isArray(raw.notes) ? raw.notes : []).map(Core.normalizeNote).filter(Boolean);
+      state.projects = (Array.isArray(raw.projects) ? raw.projects : []).map(Core.normalizeProject).filter(Boolean);
       const s = raw.sync && typeof raw.sync === 'object' ? raw.sync : {};
       const d = defaultSync();
       state.sync = { ...d, ...s, webdav: { ...d.webdav, ...(s.webdav || {}) }, s3: { ...d.s3, ...(s.s3 || {}) } };
@@ -82,7 +83,7 @@
 
   function saveLocal() {
     try {
-      localStorage.setItem(STORE_KEY, JSON.stringify({ version: 1, tasks: state.tasks, notes: state.notes, sync: state.sync }));
+      localStorage.setItem(STORE_KEY, JSON.stringify({ version: 1, tasks: state.tasks, notes: state.notes, projects: state.projects, sync: state.sync }));
     } catch {
       /* 隐私模式等场景下 localStorage 不可写，忽略 */
     }
@@ -762,26 +763,30 @@
       const remote = await prov.pull(state.sync);
       const mt = Core.mergeTasks(state.tasks, remote ? remote.tasks : []);
       const mn = Core.mergeNotes(state.notes, remote ? remote.notes : []);
-      const tookRemote = mt.tookRemote || mn.tookRemote;
-      const needsPush = mt.localNeedsPush || mn.localNeedsPush;
+      const mp = Core.mergeProjects(state.projects, remote ? remote.projects : []);
+      const tookRemote = mt.tookRemote || mn.tookRemote || mp.tookRemote;
+      const needsPush = mt.localNeedsPush || mn.localNeedsPush || mp.localNeedsPush;
       let pushed = false;
       if (remote) {
         if (tookRemote) {
           state.tasks = mt.tasks;
           state.notes = mn.notes;
+          state.projects = mp.projects;
         }
         if (needsPush) {
-          const snap = Core.buildSnapshot(mt.tasks, Date.now(), mn.notes);
+          const snap = Core.buildSnapshot(mt.tasks, Date.now(), mn.notes, mp.projects);
           await prov.push(state.sync, snap);
           state.tasks = snap.tasks;
           state.notes = snap.notes;
+          state.projects = snap.projects;
           pushed = true;
         }
-      } else if (mt.tasks.length || mn.notes.length) {
-        const snap = Core.buildSnapshot(mt.tasks, Date.now(), mn.notes);
+      } else if (mt.tasks.length || mn.notes.length || mp.projects.length) {
+        const snap = Core.buildSnapshot(mt.tasks, Date.now(), mn.notes, mp.projects);
         await prov.push(state.sync, snap);
         state.tasks = snap.tasks;
         state.notes = snap.notes;
+        state.projects = snap.projects;
         pushed = true;
       }
       state.sync.lastSyncAt = Date.now();

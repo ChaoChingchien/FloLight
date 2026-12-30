@@ -56,6 +56,13 @@ contextBridge.exposeInMainWorld('floatdo', {
     remove: (id) => invoke('habit:delete', id),
   },
 
+  // 可选模块：多项目（projects）
+  projects: {
+    add: (payload) => invoke('project:add', payload),
+    update: (id, patch) => invoke('project:update', id, patch),
+    remove: (id) => invoke('project:delete', id),
+  },
+
   // config
   configSet: (path, value) => invoke('config:set', path, value),
   secretSet: (key, value) => invoke('secret:set', key, value),

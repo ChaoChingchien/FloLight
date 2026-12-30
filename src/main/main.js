@@ -18,7 +18,9 @@ if (process.env.FLOATDO_DATA_DIR) {
 const { Store, PROVIDER_VALUE_KEYS } = require('./store');
 const { AppError, toMessage } = require('./util/errors');
 const { startCallbackServer } = require('./util/callback-server');
-const { normalizeTask, normalizeNote, mergeTasks, mergeNotes, buildSnapshot } = require('./sync/merge');
+const {
+  normalizeTask, normalizeNote, normalizeProject, mergeTasks, mergeNotes, mergeProjects, buildSnapshot,
+} = require('./sync/merge');
 const { FolderProvider } = require('./sync/folder');
 const { WebDAVProvider } = require('./sync/webdav');
 const { S3Provider } = require('./sync/s3');
@@ -214,6 +216,19 @@ function buildState() {
     : [];
   const teamDone = teamDoneToday.length ? [...todayDone, ...teamDoneToday].sort((a, b) => b.completedAt - a.completedAt) : todayDone;
 
+  const visibleProjects = mods.projects
+    ? store.projects
+        .filter((p) => !p.deleted)
+        .sort((a, b) => (a.order || 0) - (b.order || 0) || (a.createdAt || 0) - (b.createdAt || 0))
+        .map((p) => ({ id: p.id, name: p.name, color: p.color }))
+    : [];
+  const boardDone = mods.kanban
+    ? store.tasks
+        .filter((t) => !t.deleted && t.done)
+        .sort((a, b) => (b.doneAt || 0) - (a.doneAt || 0))
+        .slice(0, 30)
+        .map((t) => ({ ...t, source: 'local', listName: null, listColor: null }))
+    : [];
   return {
     now,
     tasks: [
@@ -222,6 +237,10 @@ function buildState() {
       ...teamToMe,
     ],
     todayDone: teamDone,
+    /** 项目列表（项目模块） */
+    projects: visibleProjects,
+    /** 最近完成的本机任务（看板模块的「已完成」列） */
+    boardDone,
     notes: !mods.notes
       ? []
       : store.notes
@@ -956,28 +975,33 @@ async function syncNow({ manual = false } = {}) {
     const remote = await p.pull();
     const localAll = store.tasks.map(normalizeTask).filter(Boolean);
     const localNotes = store.notes.map(normalizeNote).filter(Boolean);
+    const localProjects = store.projects.map(normalizeProject).filter(Boolean);
     const merge = remote ? mergeTasks(localAll, remote.tasks) : { tasks: localAll, tookRemote: false, localNeedsPush: localAll.length > 0 };
     const mergeN = remote ? mergeNotes(localNotes, remote.notes || []) : { notes: localNotes, tookRemote: false, localNeedsPush: localNotes.length > 0 };
-    const tookRemote = !!merge.tookRemote || !!mergeN.tookRemote;
-    const needsPush = !!merge.localNeedsPush || !!mergeN.localNeedsPush;
+    const mergeP = remote ? mergeProjects(localProjects, remote.projects || []) : { projects: localProjects, tookRemote: false, localNeedsPush: localProjects.length > 0 };
+    const tookRemote = !!merge.tookRemote || !!mergeN.tookRemote || !!mergeP.tookRemote;
+    const needsPush = !!merge.localNeedsPush || !!mergeN.localNeedsPush || !!mergeP.localNeedsPush;
     let pushed = false;
     if (remote) {
       if (merge.tookRemote) store.replaceLocalTasks(merge.tasks);
       if (mergeN.tookRemote) store.replaceLocalNotes(mergeN.notes);
+      if (mergeP.tookRemote) store.replaceLocalProjects(mergeP.projects);
       if (tookRemote) store.meta.localUpdatedAt = Date.now();
       if (needsPush) {
-        const snap = buildSnapshot(merge.tasks, Date.now(), mergeN.notes);
+        const snap = buildSnapshot(merge.tasks, Date.now(), mergeN.notes, mergeP.projects);
         await p.push(snap);
         pushed = true;
         store.replaceLocalTasks(snap.tasks);
         store.replaceLocalNotes(snap.notes);
+        store.replaceLocalProjects(snap.projects);
       }
-    } else if (localAll.length > 0 || localNotes.length > 0) {
-      const snap = buildSnapshot(localAll, Date.now(), localNotes);
+    } else if (localAll.length > 0 || localNotes.length > 0 || localProjects.length > 0) {
+      const snap = buildSnapshot(localAll, Date.now(), localNotes, localProjects);
       await p.push(snap);
       pushed = true;
       store.replaceLocalTasks(snap.tasks);
       store.replaceLocalNotes(snap.notes);
+      store.replaceLocalProjects(snap.projects);
     }
     if (tookRemote || pushed) store.scheduleDataSave();
     runtime.sync.status = 'ok';
@@ -1535,6 +1559,33 @@ function registerIpc() {
     broadcast();
     scheduleAutoSync();
     return { ok: true, spawned, toast: spawned ? `已完成，已排好下一次（${spawned.due}）` : undefined };
+  });
+
+  // ---- 功能模块：项目（projects） ----
+  handle('project:add', (payload = {}) => {
+    requireModule('projects');
+    const p = store.addProject(payload || {});
+    broadcast();
+    scheduleAutoSync();
+    return { ok: true, id: p.id, toast: `已创建项目「${p.name}」` };
+  });
+
+  handle('project:update', (id, patch = {}) => {
+    requireModule('projects');
+    if (typeof id !== 'string') throw new AppError('项目不存在');
+    store.updateProject(id, patch || {});
+    broadcast();
+    scheduleAutoSync();
+    return { ok: true };
+  });
+
+  handle('project:delete', (id) => {
+    requireModule('projects');
+    if (typeof id !== 'string') throw new AppError('项目不存在');
+    const moved = store.deleteProject(id);
+    broadcast();
+    scheduleAutoSync();
+    return { ok: true, toast: moved ? `已删除项目，${moved} 项任务回到「未归属」` : '已删除项目' };
   });
 
   // ---- 功能模块：专注计时 / 习惯打卡 ----
@@ -2134,7 +2185,7 @@ function registerIpc() {
     if (res.canceled || !res.filePath) return { ok: true, canceled: true };
     const payload = {
       app: 'floatdo', kind: 'backup', version: 1, exportedAt: new Date().toISOString(),
-      tasks: store.tasks, notes: store.notes, habits: store.habits, team: store.team, dida: store.dida, config: store.config,
+      tasks: store.tasks, notes: store.notes, projects: store.projects, habits: store.habits, team: store.team, dida: store.dida, config: store.config,
     };
     await fsp.writeFile(res.filePath, JSON.stringify(payload, null, 2), 'utf8');
     return { ok: true, toast: '备份已导出（不包含任何密钥与授权令牌）' };
@@ -2158,6 +2209,8 @@ function registerIpc() {
     store.replaceLocalTasks(merge.tasks);
     const mergeN = mergeNotes(store.notes, Array.isArray(raw.notes) ? raw.notes : []);
     store.replaceLocalNotes(mergeN.notes);
+    const mergeP = mergeProjects(store.projects, Array.isArray(raw.projects) ? raw.projects : []);
+    store.replaceLocalProjects(mergeP.projects);
     const teamIncoming = raw.team && Array.isArray(raw.team.dispatches) ? raw.team.dispatches : [];
     if (teamIncoming.length) {
       const mergeD = mergeDispatches(store.team.dispatches, teamIncoming);

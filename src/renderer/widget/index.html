@@ -34,6 +34,7 @@
         <button class="mode-btn" data-mode="focus" role="tab" title="专注计时（番茄钟）" hidden>专注</button>
         <button class="mode-btn" data-mode="habits" role="tab" title="习惯打卡" hidden>习惯</button>
         <button class="mode-btn" data-mode="matrix" role="tab" title="四象限矩阵" hidden>矩阵</button>
+        <button class="mode-btn" data-mode="board" role="tab" title="看板视图" hidden>看板</button>
       </div>
       <div class="hd-actions">
         <button class="icon-btn sync-btn" id="btnSync" data-status="idle" title="立即同步" aria-label="同步状态">
@@ -64,6 +65,8 @@
         <span class="notes-bar-title">AI 助手</span>
         <span class="notes-hint" id="aiHint"></span>
       </div>
+      <!-- 项目筛选条（多项目模块开启时显示，仅在待办视图） -->
+      <div class="project-bar" id="projectBar" hidden></div>
     </div>
 
     <main class="list" id="list"></main>

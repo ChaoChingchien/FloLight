@@ -31,6 +31,8 @@
       priority: [0, 1, 2, 3].indexOf(raw.priority) >= 0 ? raw.priority : 0,
       assignee: typeof raw.assignee === 'string' ? raw.assignee.trim().slice(0, 40) : '',
       repeat: ['daily', 'weekdays', 'weekly', 'monthly'].indexOf(raw.repeat) >= 0 ? raw.repeat : '',
+      projectId: typeof raw.projectId === 'string' ? raw.projectId.slice(0, 80) : '',
+      status: ['todo', 'doing'].indexOf(raw.status) >= 0 ? raw.status : '',
       createdAt: num(raw.createdAt),
       updatedAt: num(raw.updatedAt),
       deleted: !!raw.deleted,
@@ -57,6 +59,23 @@
     };
   }
 
+  function normalizeProject(raw) {
+    if (!raw || typeof raw !== 'object' || typeof raw.id !== 'string' || !raw.id) return null;
+    var name = typeof raw.name === 'string' ? raw.name.replace(/\s+/g, ' ').trim().slice(0, 60) : '';
+    if (!name && !raw.deleted) return null;
+    var color = typeof raw.color === 'string' && /^#[0-9a-fA-F]{6}$/.test(raw.color) ? raw.color : '#D9552A';
+    return {
+      id: raw.id.slice(0, 80),
+      name: name,
+      color: color,
+      createdAt: num(raw.createdAt),
+      updatedAt: num(raw.updatedAt),
+      deleted: !!raw.deleted,
+      deletedAt: raw.deletedAt == null ? null : num(raw.deletedAt, null),
+      order: num(raw.order),
+    };
+  }
+
   function normalizeList(items, fn) {
     var out = [];
     var seen = {};
@@ -77,6 +96,7 @@
       updatedAt: typeof raw.updatedAt === 'number' ? raw.updatedAt : 0,
       tasks: normalizeList(raw.tasks, normalizeTask),
       notes: normalizeList(raw.notes, normalizeNote),
+      projects: normalizeList(raw.projects, normalizeProject),
     };
   }
 
@@ -127,13 +147,18 @@
   }
 
   function mergeTasks(localTasks, remoteTasks) {
-    var r = mergeByKey(localTasks, remoteTasks, normalizeTask, ['deleted', 'done', 'title', 'due', 'priority', 'assignee']);
+    var r = mergeByKey(localTasks, remoteTasks, normalizeTask, ['deleted', 'done', 'title', 'due', 'priority', 'assignee', 'repeat', 'projectId', 'status']);
     return { tasks: r.list, tookRemote: r.tookRemote, localNeedsPush: r.localNeedsPush };
   }
 
   function mergeNotes(localNotes, remoteNotes) {
     var r = mergeByKey(localNotes, remoteNotes, normalizeNote, ['deleted', 'title', 'body', 'pinned']);
     return { notes: r.list, tookRemote: r.tookRemote, localNeedsPush: r.localNeedsPush };
+  }
+
+  function mergeProjects(localProjects, remoteProjects) {
+    var r = mergeByKey(localProjects, remoteProjects, normalizeProject, ['deleted', 'name', 'color']);
+    return { projects: r.list, tookRemote: r.tookRemote, localNeedsPush: r.localNeedsPush };
   }
 
   function pruneTombstones(list, now, days) {
@@ -143,13 +168,14 @@
     });
   }
 
-  function buildSnapshot(tasks, now, notes) {
+  function buildSnapshot(tasks, now, notes, projects) {
     return {
       app: 'floatdo',
       version: 1,
       updatedAt: now || Date.now(),
       tasks: pruneTombstones(normalizeList(tasks, normalizeTask), now || Date.now()),
       notes: pruneTombstones(normalizeList(notes || [], normalizeNote), now || Date.now()),
+      projects: pruneTombstones(normalizeList(projects || [], normalizeProject), now || Date.now()),
     };
   }
 
@@ -157,9 +183,11 @@
     isDateStr: isDateStr,
     normalizeTask: normalizeTask,
     normalizeNote: normalizeNote,
+    normalizeProject: normalizeProject,
     normalizeSnapshot: normalizeSnapshot,
     mergeTasks: mergeTasks,
     mergeNotes: mergeNotes,
+    mergeProjects: mergeProjects,
     pruneTombstones: pruneTombstones,
     buildSnapshot: buildSnapshot,
   };

@@ -2536,3 +2536,343 @@ body.view-habits .due-clear,
 body.view-habits #duePicker {
   display: none;
 }
+
+/* ==========================================================================
+   Optional modules: 多项目（projects） + 看板（kanban）
+   ========================================================================== */
+
+.sub {
+  flex-wrap: wrap;
+}
+
+.project-bar {
+  flex: 1 0 100%;
+  min-width: 0;
+  padding-top: 6px;
+}
+.project-bar[hidden] {
+  display: none !important;
+}
+.project-chips {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  overflow-x: auto;
+  padding: 1px 1px 2px;
+  scrollbar-width: none;
+}
+.project-chips::-webkit-scrollbar {
+  display: none;
+}
+.project-chip {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 99px;
+  border: 1px solid var(--line);
+  background: var(--input-bg);
+  color: var(--ink-2);
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+.project-chip:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+.project-chip.active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-ink);
+}
+.project-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+}
+.project-chip.active .project-dot {
+  box-shadow: 0 0 0 1.5px rgba(255, 255, 255, 0.55);
+}
+.project-name {
+  max-width: 96px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.project-count {
+  min-width: 15px;
+  padding: 0 4px;
+  border-radius: 99px;
+  background: rgba(0, 0, 0, 0.07);
+  font-size: 10px;
+  line-height: 15px;
+  text-align: center;
+  opacity: 0.85;
+}
+.project-chip.active .project-count {
+  background: rgba(255, 255, 255, 0.24);
+}
+.project-x {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  margin-right: -3px;
+  border-radius: 50%;
+  font-size: 12px;
+  line-height: 1;
+  opacity: 0.62;
+}
+.project-x:hover {
+  background: rgba(255, 255, 255, 0.28);
+  opacity: 1;
+}
+.project-add {
+  justify-content: center;
+  width: 24px;
+  padding: 0;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--ink-3);
+}
+.project-new-input {
+  flex: 1 1 90px;
+  min-width: 80px;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 8px;
+  border: 1px solid var(--accent);
+  background: var(--card-solid);
+  color: var(--ink);
+  font-family: inherit;
+  font-size: 11.5px;
+  outline: none;
+}
+.project-add-save {
+  flex: none;
+  height: 24px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 650;
+  cursor: pointer;
+}
+.meta-project {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 88px;
+  padding: 0 6px;
+  border-radius: 99px;
+  background: var(--input-bg);
+  color: var(--ink-2);
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1.55;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.meta-project i {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+}
+.editor-row select.editor-project {
+  flex: 0.9;
+}
+
+/* ---- Kanban board ---- */
+body.view-board .sub {
+  display: none;
+}
+body.view-board .list {
+  padding: 0 8px 4px;
+  overflow: hidden;
+}
+.kb-view {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 4px;
+}
+.kb-projects {
+  flex: none;
+  padding-top: 0;
+}
+.kb-cols {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+.kb-col {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  padding: 6px 5px 4px;
+  border-radius: 11px;
+  background: var(--input-bg);
+  border: 1px solid var(--line);
+  transition: border-color 0.12s ease, background 0.12s ease;
+}
+.kb-col.dragover {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.kb-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 2px 5px;
+}
+.kb-title {
+  flex: 1;
+  min-width: 0;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.kb-count {
+  flex: none;
+  min-width: 16px;
+  padding: 0 4px;
+  border-radius: 99px;
+  background: var(--card-solid);
+  border: 1px solid var(--line);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 15px;
+  text-align: center;
+  color: var(--ink-2);
+}
+.kb-col-doing .kb-title {
+  color: var(--pri-2);
+}
+.kb-col-done .kb-title {
+  color: var(--ink-3);
+}
+.kb-cards {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 1px 1px 3px;
+}
+.kb-cards::-webkit-scrollbar {
+  width: 4px;
+}
+.kb-cards::-webkit-scrollbar-thumb {
+  background: var(--line-strong);
+  border-radius: 99px;
+}
+.kb-empty {
+  padding: 8px 2px;
+  font-size: 10.5px;
+  color: var(--ink-3);
+  text-align: center;
+}
+.kb-card {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px 6px 5px;
+  border-radius: 9px;
+  background: var(--card-solid);
+  border: 1px solid var(--line);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+  cursor: grab;
+  user-select: none;
+}
+.kb-card:active {
+  cursor: grabbing;
+}
+.kb-card.dragging {
+  opacity: 0.45;
+}
+.kb-card.pri-3 {
+  border-left: 3px solid var(--pri-3);
+}
+.kb-card.pri-2 {
+  border-left: 3px solid var(--pri-2);
+}
+.kb-card-title {
+  font-size: 11.5px;
+  font-weight: 550;
+  line-height: 1.38;
+  color: var(--ink);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  word-break: break-word;
+}
+.kb-card-done .kb-card-title {
+  color: var(--ink-3);
+  text-decoration: line-through;
+}
+.kb-card-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 3px 5px;
+  font-size: 10px;
+  color: var(--ink-3);
+}
+.kb-card-meta .meta-project {
+  max-width: 100%;
+  padding: 0 4px;
+  font-size: 9.5px;
+}
+.kb-due.overdue {
+  color: var(--danger, #d14343);
+  font-weight: 650;
+}
+.kb-due.today {
+  color: var(--accent);
+  font-weight: 650;
+}
+.kb-act {
+  align-self: flex-start;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  background: var(--input-bg);
+  color: var(--ink-2);
+  font-family: inherit;
+  font-size: 10px;
+  font-weight: 650;
+  line-height: 1;
+  cursor: pointer;
+}
+.kb-act:hover {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-ink);
+}
