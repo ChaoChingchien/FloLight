@@ -1,0 +1,34 @@
+appId: cn.floatdo.desktop
+productName: FloatDo
+copyright: Copyright © 2026 FloatDo
+directories:
+  output: dist/desktop
+  buildResources: assets
+files:
+  - src/**/*
+  - assets/**/*
+  - package.json
+  - '!**/*.map'
+asar: true
+electronVersion: 45.8.2
+electronDist: node_modules/electron/dist
+npmRebuild: false
+nodeGypRebuild: false
+buildDependenciesFromSource: false
+win:
+  icon: assets/icon.ico
+  target:
+    - target: nsis
+      arch:
+        - x64
+nsis:
+  oneClick: false
+  perMachine: false
+  allowElevation: true
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: 浮签
+  uninstallDisplayName: 浮签 FloatDo
+  artifactName: FloatDo-Setup-${version}.${ext}
+  deleteAppDataOnUninstall: false

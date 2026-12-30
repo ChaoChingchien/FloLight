@@ -11,7 +11,9 @@
     "icons": "python scripts/make_icons.py",
     "package": "node scripts/package.js",
     "android": "node scripts/build-android.js",
-    "android:icons": "python scripts/make_android_icons.py"
+    "android:icons": "python scripts/make_android_icons.py",
+    "android:release": "node scripts/build-android-release.js",
+    "package:installer": "electron-builder --win nsis --x64 --publish never"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1197.0"
@@ -22,6 +24,7 @@
     "@capacitor/cli": "^8.7.2",
     "@capacitor/core": "^8.7.2",
     "@electron/packager": "^20.3.1",
-    "electron": "^45.8.2"
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0"
   }
 }

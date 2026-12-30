@@ -75,12 +75,33 @@ npm start
 
 首次启动后浮窗会出现在桌面右上角，托盘里也有图标。右键托盘图标可以：显示/隐藏、收起/展开、立即同步、刷新滴答清单、打开设置、勾选开机自启、退出。
 
-### 打包成绿色版（免安装）
+### 打包发行版（Windows EXE 与安卓 APK）
+
+当前机器上已经构建好以下成品（都在 `dist/`，不提交到 Git，可随时用命令重新生成）：
+
+| 成品 | 路径 | 说明 |
+|---|---|---|
+| **Windows 安装包（EXE）** | `dist/desktop/FloatDo-Setup-1.0.0.exe`（约 116 MB） | 双击安装：桌面「浮签」快捷方式 + 开始菜单 + 卸载程序；可自选安装目录（默认装在当前用户，不需要管理员权限） |
+| **Windows 绿色版（EXE）** | `dist/FloatDo-win32-x64/FloatDo.exe` ／ 压缩包 `dist/FloatDo-1.0.0-win32-x64.zip` | 解压即用、免安装：进入目录双击 `FloatDo.exe` |
+| **安卓正式版 APK** | `dist/FloatDo-android-release.apk`（约 3.2 MB） | release 构建 + 本机 keystore 签名（v2/v3），推荐装到手机 |
+| **安卓调试版 APK** | `dist/FloatDo-android-debug.apk`（约 4 MB） | debug 签名，排查问题用 |
+
+重新生成：
 
 ```bash
-npm run package            # 生成 dist/FloatDo-win32-x64/FloatDo.exe
-npm run package -- --zip   # 额外生成 zip 方便拷贝分发
+# Windows 绿色版（首次用 --zip 时：本地已有 Electron 运行时则直接复用；国内下载慢可设 ELECTRON_MIRROR 镜像）
+npm run package -- --zip          # → dist/FloatDo-win32-x64/FloatDo.exe + dist/FloatDo-1.0.0-win32-x64.zip
+
+# Windows 安装包（NSIS；首次会下载 NSIS 工具，国内可设 ELECTRON_BUILDER_BINARIES_MIRROR）
+set ELECTRON_BUILDER_BINARIES_MIRROR=https://registry.npmmirror.com/-/binary/electron-builder-binaries/
+npm run package:installer         # → dist/desktop/FloatDo-Setup-1.0.0.exe
+
+# 安卓 APK
+npm run android                   # → dist/FloatDo-android-debug.apk（调试版）
+npm run android:release           # → dist/FloatDo-android-release.apk（正式版，自动 zipalign + 签名）
 ```
+
+> 说明：Windows EXE 没有购买代码签名证书，首次运行 SmartScreen 可能提示「未知发布者」→ 点「更多信息 → 仍要运行」即可。安卓正式版使用本机 keystore（`.workbuddy/keystore/floatdo-release.jks`，不入库，**请备份**），换 key 后需要先卸载旧版才能安装。
 
 其它命令：
 
@@ -88,6 +109,7 @@ npm run package -- --zip   # 额外生成 zip 方便拷贝分发
 |---|---|
 | `npm test` | 运行 107 个单元测试 / 端到端测试（无需 Electron 图形环境） |
 | `npm run icons` | 用纯 Python 标准库重新生成 `assets/` 下的图标（需要 Python 3） |
+| `npm run android:icons` | 重新生成安卓图标与启动图（修改图标后执行，再重打 APK） |
 
 ---
 
@@ -240,7 +262,7 @@ npm run package -- --zip   # 额外生成 zip 方便拷贝分发
 
 `mobile/` 是一套零依赖的手机端页面（待办 + 笔记 + WebDAV / S3 同步），与桌面端共用 `floatdo-sync.json`：
 
-- **安卓 APK（Capacitor 8 壳，已可构建）**：仓库自带 `android/` 原生工程与一键构建脚本 —— `npm run android` 会同步 `mobile/` 资源、调用 Gradle 出包并复制到 `dist/FloatDo-android-debug.apk`（约 4 MB，debug 签名可直接装到手机）。壳内网络请求走原生 `CapacitorHttp`，群晖 WebDAV 等不返回 CORS 头的服务也能直连；已适配返回键（先关弹层 → 笔记退回待办 → 退出）、局域网明文 HTTP、自适应图标与暖纸启动图。
+- **安卓 APK（Capacitor 8 壳，已打包）**：直接安装 `dist/FloatDo-android-release.apk`（约 3.2 MB，release 构建 + 本机签名）；排查问题可用 `dist/FloatDo-android-debug.apk`。重新出包：`npm run android:release`（正式版）/ `npm run android`（调试版），会同步 `mobile/` 资源、调用 Gradle 出包并 (正式版) zipalign + 签名。壳内网络请求走原生 `CapacitorHttp`，群晖 WebDAV 等不返回 CORS 头的服务也能直连；已适配返回键（先关弹层 → 笔记退回待办 → 退出）、局域网明文 HTTP、自适应图标与暖纸启动图。
 - **免安装（PWA）**：把 `mobile/` 部署到任意 HTTPS 静态站点（或 `npx serve mobile` 后配合内网穿透），Android Chrome 打开后「添加到主屏幕」，可离线打开。S3 / R2 需给存储桶配置 CORS 规则（见 [docs/ANDROID.md](docs/ANDROID.md)）。
 - 同步设置里选 WebDAV 或 S3 后点「测试连接」「立即同步」；手机端每有改动 3.5 秒后自动同步，打开时也会自动拉取。
 - 手机端只覆盖本地待办、笔记与同步；滴答清单镜像、AI 工作台、团队协作、专注 / 习惯等扩展模块在桌面端。
@@ -355,10 +377,12 @@ floatdo/
 │  ├─ core.js                 与桌面端一致的 LWW 合并 + 墓碑 + 快照格式
 │  └─ manifest.webmanifest / sw.js / icon.png
 ├─ capacitor.config.json      安卓壳（Capacitor）配置：启用 CapacitorHttp 免跨域、允许局域网明文 HTTP
+├─ electron-builder.yml       Windows 安装包（NSIS）打包配置：输出 dist/desktop/FloatDo-Setup-<版本>.exe
 ├─ android/                   Capacitor 安卓原生工程（Capacitor 8.7 / AGP 8.13 / compileSdk 36；包名 cn.floatdo.mobile，浮签图标与启动图，返回键处理）
 │  └─ app/src/main/           清单、Java 入口、res（自适应图标 / 启动图）；assets/public 由 cap sync 从 mobile/ 复制（不入库）
 ├─ test/                      node:test 测试（筛选、合并、滴答、四种同步、Google Drive、提醒、笔记、AI、负责人、移动端核心）
-├─ scripts/                   图标生成（桌面 + 安卓）、build-android.js 一键出 APK、演示数据、打包、QA 截图辅助
+├─ scripts/                   图标生成（桌面 + 安卓）、build-android.js / build-android-release.js 安卓出包、
+│                             package.js Windows 绿色版、演示数据、QA 截图辅助（安装包由 electron-builder 按 yml 构建）
 ├─ assets/                    图标
 ├─ docs/                      参考项目调研 REFERENCES.md、安卓说明 ANDROID.md、README 用截图
 └─ .github/workflows/test.yml CI：push / PR 时运行 npm test
@@ -381,7 +405,7 @@ node --test test/ai.test.js      # 只跑某一个文件
 ## 已知限制
 
 - 仅在 **Windows 11** 上实际验证过；代码按跨平台写，但 macOS / Linux 未测试。
-- 绿色版没有代码签名，首次运行时 Windows SmartScreen 可能提示「未知发布者」，选择「更多信息 → 仍要运行」即可。
+- Windows 绿色版 / 安装包没有购买代码签名，首次运行时 SmartScreen 可能提示「未知发布者」，选择「更多信息 → 仍要运行」即可；安卓正式版 APK 用本机自签名 keystore（`.workbuddy/keystore/`，不入库），换 key 或删除 key 后需先卸载旧版再安装。
 - **手机端**：安卓 APK 已能构建（`npm run android`），手机端界面与 WebDAV 同步在 390×820 的 Chromium 窗口里按真机流程实测通过；但**未在真机或安卓模拟器上启动验证**（构建机无连接设备），APK 为 debug 签名，没有自动更新。构建步骤与 CORS 说明见 [docs/ANDROID.md](docs/ANDROID.md)。
 - **AI 能力依赖你的模型服务**：浮签只负责构造提示词与解析 JSON，输出质量取决于所选模型；不支持 `/audio/transcriptions` 的服务商无法使用「录音纪要」的转写步骤（可直接粘贴会议文字）。
 - 录音转写单文件上限 24 MB（约 25–50 分钟录音，取决于码率）；更长的会议请先压缩或分段。

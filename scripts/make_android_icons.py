@@ -27,8 +27,8 @@ def read_size(path):
     return struct.unpack(">II", head[16:24])
 
 
-def jpeg_like_png(w, h, buf):
-    """PNG wrapper for an RGBA buffer (same encoder as make_icons.png_bytes, arbitrary size)."""
+def rgb_png(w, h, buf):
+    """PNG wrapper for an RGB buffer (colour type 2, no alpha — aapt2 handles it reliably)."""
     import zlib
 
     def chunk(tag, data):
@@ -36,12 +36,12 @@ def jpeg_like_png(w, h, buf):
         return c + struct.pack(">I", zlib.crc32(tag + data) & 0xFFFFFFFF)
 
     raw = bytearray()
-    stride = w * 4
+    stride = w * 3
     for y in range(h):
         raw.append(0)
         raw.extend(buf[y * stride:(y + 1) * stride])
     sig = b"\x89PNG\r\n\x1a\n"
-    ihdr = struct.pack(">IIBBBBB", w, h, 8, 6, 0, 0, 0)
+    ihdr = struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0)
     return sig + chunk(b"IHDR", ihdr) + chunk(b"IDAT", zlib.compress(bytes(raw), 9)) + chunk(b"IEND", b"")
 
 
@@ -54,13 +54,13 @@ def compose_splash(w, h, icon_size, cache):
     ox, oy = (w - icon_size) // 2, (h - icon_size) // 2
     for y in range(icon_size):
         src_row = y * icon_size * 4
-        dst_row = ((oy + y) * w + ox) * 4
+        dst_row = ((oy + y) * w + ox) * 3
         for x in range(icon_size):
             s = src_row + x * 4
             a = icon[s + 3]
             if a == 0:
                 continue
-            d = dst_row + x * 4
+            d = dst_row + x * 3
             if a == 255:
                 out[d:d + 3] = icon[s:s + 3]
             else:
@@ -68,7 +68,7 @@ def compose_splash(w, h, icon_size, cache):
                 out[d] = (icon[s] * a + out[d] * inv) // 255
                 out[d + 1] = (icon[s + 1] * a + out[d + 1] * inv) // 255
                 out[d + 2] = (icon[s + 2] * a + out[d + 2] * inv) // 255
-    return jpeg_like_png(w, h, out)
+    return rgb_png(w, h, out)
 
 
 def main():

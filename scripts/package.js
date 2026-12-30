@@ -23,6 +23,24 @@ const pkg = require(path.join(ROOT, 'package.json'));
 const args = new Set(process.argv.slice(2));
 const appName = pkg.productName || 'FloatDo';
 
+function productionPackages() {
+  // 用 npm 的 --omit=dev 依赖树算出「运行期真正需要」的包名集合；
+  // 不用 packager 自带的 prune（对 scoped devDependencies 不可靠，会把 @capacitor 等打进包里）。
+  const out = execFileSync('npm', ['ls', '--omit=dev', '--parseable', '--all'], {
+    cwd: ROOT, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, shell: process.platform === 'win32',
+  });
+  const set = new Set();
+  for (const line of out.split(/\r?\n/)) {
+    const idx = line.lastIndexOf('node_modules');
+    if (idx === -1) continue;
+    const segs = line.slice(idx + 'node_modules/'.length).replace(/\\/g, '/').split('/');
+    if (!segs[0]) continue;
+    set.add(segs[0].startsWith('@') ? `${segs[0]}/${segs[1]}` : segs[0]);
+  }
+  if (!set.size) throw new Error('无法计算生产依赖列表');
+  return set;
+}
+
 async function main() {
   const platform = args.has('--mac') ? 'darwin' : args.has('--linux') ? 'linux' : process.platform;
   const arch = args.has('--arm64') ? 'arm64' : process.arch;
@@ -32,6 +50,28 @@ async function main() {
 
   const outDir = path.join(ROOT, 'dist');
   console.log(`[package] ${appName} ${pkg.version} → ${platform}-${arch}`);
+
+  // 优先用本地缓存的 Electron 压缩包（.workbuddy/cache/electron），没有才联网下载
+  const electronVersion = require(path.join(ROOT, 'node_modules', 'electron', 'package.json')).version;
+  const zipDir = path.join(ROOT, '.workbuddy', 'cache', 'electron');
+  const localZip = path.join(zipDir, `electron-v${electronVersion}-${platform}-${arch}.zip`);
+  const useLocalZip = fs.existsSync(localZip);
+  if (useLocalZip) console.log(`[package] 使用本地 Electron 运行时：${localZip}`);
+
+  const prod = productionPackages();
+  console.log(`[package] 生产依赖 ${prod.size} 个（其余 node_modules 不进包）`);
+
+  // 精确白名单：只带 src / assets / package.json + 生产依赖；
+  // android/、test/、docs/、scripts/、mobile/、.qa/ 与全部开发工具链都不进 app.asar
+  const ignore = (rel) => {
+    if (!rel || rel === '/') return false; // 根目录本身要保留，否则无法遍历子项
+    if (/^\/(src|assets)(\/|$)/.test(rel)) return false;
+    if (/^\/node_modules(\/(@[^/]+))?$/.test(rel)) return false; // node_modules / @scope 容器目录
+    if (rel === '/package.json') return false;
+    const m = /^\/node_modules\/(@[^/]+\/[^/]+|[^/]+)(\/|$)/.exec(rel);
+    if (m) return !prod.has(m[1]);
+    return true;
+  };
 
   const appPaths = await packager({
     dir: ROOT,
@@ -43,29 +83,9 @@ async function main() {
     icon,
     asar: true,
     overwrite: true,
-    prune: true,
-    // 只带运行必需的文件，测试 / 文档 / 开发依赖 / 本地 QA 产物不进包
-    ignore: [
-      /^\/dist($|\/)/,
-      /^\/\.qa($|\/)/,
-      /^\/\.workbuddy($|\/)/,
-      /^\/\.github($|\/)/,
-      /^\/\.git($|\/)/,
-      /^\/docs($|\/)/,
-      /^\/mobile($|\/)/,
-      /^\/capacitor\.config\.json$/,
-      /^\/test($|\/)/,
-      /^\/scripts($|\/)/,
-      /^\/\.task-.*$/,
-      /^\/README\.md$/,
-      /^\/LICENSE$/,
-      /^\/\.gitignore$/,
-      /^\/package-lock\.json$/,
-      // 开发依赖（Electron 运行时本体与打包工具链）不复制进 resources/app，避免白白拷贝几百 MB
-      /^\/node_modules\/\.bin($|\/)/,
-      /^\/node_modules\/electron($|\/)/,
-      /^\/node_modules\/@electron($|\/)/,
-    ],
+    prune: false,
+    ...(useLocalZip ? { electronZipDir: zipDir } : {}),
+    ignore,
     win32metadata: {
       CompanyName: appName,
       FileDescription: pkg.description,
