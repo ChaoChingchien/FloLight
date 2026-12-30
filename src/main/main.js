@@ -174,6 +174,50 @@ function computeOpenCount() {
   return localOpenTasks().length + fr.visible.length;
 }
 
+/** 统计复盘（统计模块）：近 7 天完成数、当前概况与各项目进度 */
+function buildInsights() {
+  const now = Date.now();
+  const dayKey = (ts) => {
+    const d = new Date(ts);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  };
+  const today = todayStr();
+  const live = store.tasks.filter((t) => !t.deleted);
+  const counts = new Map();
+  for (const t of live) {
+    if (t.done && t.doneAt) counts.set(dayKey(t.doneAt), (counts.get(dayKey(t.doneAt)) || 0) + 1);
+  }
+  const weekdays = ['日', '一', '二', '三', '四', '五', '六'];
+  const week = [];
+  for (let i = 6; i >= 0; i--) {
+    const d = new Date();
+    d.setHours(0, 0, 0, 0);
+    d.setDate(d.getDate() - i);
+    const key = dayKey(d.getTime());
+    week.push({ date: key, label: i === 0 ? '今天' : `周${weekdays[d.getDay()]}`, count: counts.get(key) || 0 });
+  }
+  const openTasks = live.filter((t) => !t.done);
+  const projectStats = store.projects
+    .filter((p) => !p.deleted)
+    .sort((a, b) => (a.order || 0) - (b.order || 0) || (a.createdAt || 0) - (b.createdAt || 0))
+    .map((p) => ({
+      id: p.id,
+      name: p.name,
+      color: p.color,
+      open: openTasks.filter((t) => t.projectId === p.id).length,
+      done: live.filter((t) => t.done && t.projectId === p.id).length,
+      total: live.filter((t) => t.projectId === p.id).length,
+    }));
+  return {
+    week,
+    open: openTasks.length,
+    done: live.filter((t) => t.done).length,
+    todayDone: live.filter((t) => t.done && t.doneAt && dayKey(t.doneAt) === today).length,
+    overdue: openTasks.filter((t) => t.due && t.due < today).length,
+    projectStats,
+  };
+}
+
 function buildState() {
   const cfg = store.config;
   const now = Date.now();
@@ -241,6 +285,8 @@ function buildState() {
     projects: visibleProjects,
     /** 最近完成的本机任务（看板模块的「已完成」列） */
     boardDone,
+    /** 统计复盘（统计模块） */
+    insights: mods.insights ? buildInsights() : null,
     notes: !mods.notes
       ? []
       : store.notes

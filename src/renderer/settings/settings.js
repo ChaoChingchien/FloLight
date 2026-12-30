@@ -1686,7 +1686,15 @@
     bindAi();
     bindModules();
     bindData();
-    setTab('general');
+    // 支持从 URL 指定初始页签（轻量版单窗口内导航：settings/index.html?tab=modules）
+    let startTab = 'general';
+    try {
+      const q = new URLSearchParams(window.location.search).get('tab');
+      if (q && TABS[q]) startTab = q;
+    } catch {
+      /* ignore */
+    }
+    setTab(startTab);
 
     api.onState((s) => {
       try {

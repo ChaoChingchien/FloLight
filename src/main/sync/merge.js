@@ -32,12 +32,41 @@ function normalizeTask(raw) {
     projectId: typeof raw.projectId === 'string' ? raw.projectId.slice(0, 80) : '',
     /** 看板状态（看板模块）：'' 或 todo=待办 · doing=进行中；已完成由 done 表示 */
     status: ['todo', 'doing'].includes(raw.status) ? raw.status : '',
+    /** 标签（标签模块） */
+    tags: normalizeTags(raw.tags),
+    /** 子任务 / 检查清单（子任务模块） */
+    checklist: normalizeChecklist(raw.checklist),
     createdAt: num(raw.createdAt),
     updatedAt: num(raw.updatedAt),
     deleted: !!raw.deleted,
     deletedAt: raw.deletedAt == null ? null : num(raw.deletedAt, null),
     order: num(raw.order),
   };
+}
+
+/** 标签（标签模块）：去掉 # 前缀、去重、最多 8 个，每个最长 20 字。 */
+function normalizeTags(raw) {
+  const out = [];
+  for (const x of Array.isArray(raw) ? raw : []) {
+    const t = String(x == null ? '' : x).replace(/^#+/, '').replace(/\s+/g, '').slice(0, 20);
+    if (t && !out.includes(t)) out.push(t);
+    if (out.length >= 8) break;
+  }
+  return out;
+}
+
+/** 子任务 / 检查清单（子任务模块）：最多 30 条。 */
+function normalizeChecklist(raw) {
+  const out = [];
+  for (const x of Array.isArray(raw) ? raw : []) {
+    if (!x || typeof x !== 'object') continue;
+    const text = String(x.text == null ? '' : x.text).replace(/\s+/g, ' ').trim().slice(0, 200);
+    if (!text) continue;
+    const id = typeof x.id === 'string' && x.id ? x.id.slice(0, 40) : `c${out.length + 1}`;
+    out.push({ id, text, done: !!x.done });
+    if (out.length >= 30) break;
+  }
+  return out;
 }
 
 /** Shape a local project (project-management module). */
@@ -146,7 +175,8 @@ function mergeTasks(localTasks = [], remoteTasks = []) {
         if (
           lu > ru || l.deleted !== r.deleted || l.done !== r.done || l.title !== r.title || l.due !== r.due ||
           l.priority !== r.priority || l.assignee !== r.assignee || l.repeat !== r.repeat ||
-          l.projectId !== r.projectId || l.status !== r.status
+          l.projectId !== r.projectId || l.status !== r.status ||
+          JSON.stringify(l.tags) !== JSON.stringify(r.tags) || JSON.stringify(l.checklist) !== JSON.stringify(r.checklist)
         ) {
           localNeedsPush = true;
         }
@@ -267,7 +297,7 @@ function buildSnapshot(tasks, now = Date.now(), notes = [], projects = []) {
 }
 
 module.exports = {
-  STATUS_OPTIONS, PROJECT_COLORS, cleanProjectColor,
+  STATUS_OPTIONS, PROJECT_COLORS, cleanProjectColor, normalizeTags, normalizeChecklist,
   normalizeTask, normalizeProject, normalizeNote, normalizeSnapshot,
   mergeTasks, mergeProjects, mergeNotes, pruneTombstones, buildSnapshot,
 };

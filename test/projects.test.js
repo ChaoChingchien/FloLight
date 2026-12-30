@@ -153,3 +153,47 @@ test('store: project CRUD, task assignment, delete moves tasks back to unassigne
   assert.notEqual(np.color, undefined);
   assert.equal(s.projects.filter((x) => !x.deleted).length, 1);
 });
+
+test('tags & checklist: normalized, deduped, clamped; modules registered as ext/off', () => {
+  const { normalizeTags, normalizeChecklist } = require('../src/main/sync/merge');
+  const ids = MODULES.map((m) => m.id);
+  for (const id of ['subtasks', 'tags', 'insights', 'carry']) {
+    assert.ok(ids.includes(id), `module ${id} registered`);
+    assert.equal(MODULES.find((m) => m.id === id).kind, 'ext');
+    assert.equal(moduleOn({}, id), false);
+  }
+  assert.deepEqual(normalizeTags(['#工作', '工作', 'P1', '  ', '#A B', 'x'.repeat(50)]), ['工作', 'P1', 'AB', 'x'.repeat(20)]);
+  assert.equal(normalizeTags(Array.from({ length: 20 }, (_, i) => 't' + i)).length, 8);
+  assert.deepEqual(normalizeTags('nope'), []);
+  const cl = normalizeChecklist([{ text: '  step  one  ', done: true }, { text: '' }, null, { id: 'k1', text: 'two' }, 'x']);
+  assert.deepEqual(cl, [{ id: 'c1', text: 'step one', done: true }, { id: 'k1', text: 'two', done: false }]);
+  assert.equal(normalizeChecklist(Array.from({ length: 40 }, (_, i) => ({ text: 's' + i }))).length, 30);
+
+  const t = normalizeTask(makeTask({ tags: ['#A', 'B'], checklist: [{ text: 'x', done: false }] }));
+  assert.deepEqual(t.tags, ['A', 'B']);
+  assert.equal(t.checklist.length, 1);
+  // 标签或步骤变化要触发推送
+  const m = mergeTasks([makeTask({ tags: ['a'] })], [makeTask({ tags: [] })]);
+  assert.equal(m.localNeedsPush, true);
+  const m2 = mergeTasks([makeTask({ checklist: [{ id: 'c1', text: 'x', done: false }] })], [makeTask({ checklist: [] })]);
+  assert.equal(m2.localNeedsPush, true);
+  const m3 = mergeTasks([makeTask({ tags: ['a'] })], [makeTask({ tags: ['a'] })]);
+  assert.equal(m3.localNeedsPush, false);
+});
+
+test('mobile core keeps tags/checklist and store saves them', () => {
+  const t = Core.normalizeTask(makeTask({ tags: ['#工作', 'P1'], checklist: [{ text: '第一步', done: true }] }));
+  assert.deepEqual(t.tags, ['工作', 'P1']);
+  assert.equal(t.checklist[0].done, true);
+  const snap = Core.buildSnapshot([t], 5000, [], []);
+  assert.deepEqual(snap.tasks[0].tags, ['工作', 'P1']);
+
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'floatdo-tags-'));
+  const s = new Store(dir);
+  const task = s.addTask({ title: '带标签的任务', tags: ['#项目', '紧急'], checklist: [{ id: 'a', text: '第一步', done: false }] });
+  assert.deepEqual(task.tags, ['项目', '紧急']);
+  assert.equal(task.checklist.length, 1);
+  s.updateTask(task.id, { tags: ['改'], checklist: [{ id: 'a', text: '改', done: true }] });
+  assert.deepEqual(s.findLocalTask(task.id).tags, ['改']);
+  assert.equal(s.findLocalTask(task.id).checklist[0].done, true);
+});

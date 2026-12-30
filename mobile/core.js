@@ -33,6 +33,8 @@
       repeat: ['daily', 'weekdays', 'weekly', 'monthly'].indexOf(raw.repeat) >= 0 ? raw.repeat : '',
       projectId: typeof raw.projectId === 'string' ? raw.projectId.slice(0, 80) : '',
       status: ['todo', 'doing'].indexOf(raw.status) >= 0 ? raw.status : '',
+      tags: normalizeTags(raw.tags),
+      checklist: normalizeChecklist(raw.checklist),
       createdAt: num(raw.createdAt),
       updatedAt: num(raw.updatedAt),
       deleted: !!raw.deleted,
@@ -57,6 +59,26 @@
       deleted: !!raw.deleted,
       deletedAt: raw.deletedAt == null ? null : num(raw.deletedAt, null),
     };
+  }
+
+  function normalizeTags(raw) {
+    var out = [];
+    (Array.isArray(raw) ? raw : []).forEach(function (x) {
+      var t = String(x == null ? '' : x).replace(/^#+/, '').replace(/\s+/g, '').slice(0, 20);
+      if (t && out.indexOf(t) < 0) out.push(t);
+    });
+    return out.slice(0, 8);
+  }
+
+  function normalizeChecklist(raw) {
+    var out = [];
+    (Array.isArray(raw) ? raw : []).forEach(function (x) {
+      if (!x || typeof x !== 'object') return;
+      var text = String(x.text == null ? '' : x.text).replace(/\s+/g, ' ').trim().slice(0, 200);
+      if (!text) return;
+      out.push({ id: typeof x.id === 'string' && x.id ? x.id.slice(0, 40) : 'c' + (out.length + 1), text: text, done: !!x.done });
+    });
+    return out.slice(0, 30);
   }
 
   function normalizeProject(raw) {
@@ -135,7 +157,7 @@
         } else {
           out.push(l);
           var differs = lu > ru;
-          for (var i = 0; i < fields.length && !differs; i++) differs = l[fields[i]] !== r[fields[i]];
+          for (var i = 0; i < fields.length && !differs; i++) differs = JSON.stringify(l[fields[i]]) !== JSON.stringify(r[fields[i]]);
           if (differs) localNeedsPush = true;
         }
       }
@@ -147,7 +169,7 @@
   }
 
   function mergeTasks(localTasks, remoteTasks) {
-    var r = mergeByKey(localTasks, remoteTasks, normalizeTask, ['deleted', 'done', 'title', 'due', 'priority', 'assignee', 'repeat', 'projectId', 'status']);
+    var r = mergeByKey(localTasks, remoteTasks, normalizeTask, ['deleted', 'done', 'title', 'due', 'priority', 'assignee', 'repeat', 'projectId', 'status', 'tags', 'checklist']);
     return { tasks: r.list, tookRemote: r.tookRemote, localNeedsPush: r.localNeedsPush };
   }
 

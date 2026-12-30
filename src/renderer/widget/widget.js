@@ -82,6 +82,7 @@
     aiBar: $('aiBar'),
     aiHint: $('aiHint'),
     projectBar: $('projectBar'),
+    tagBar: $('tagBar'),
     noteEditor: $('noteEditor'),
     neBack: $('neBack'),
     nePolish: $('nePolish'),
@@ -142,6 +143,8 @@
     projectId: '',
     projectAdding: false,
     projectDraft: '',
+    /** 标签模块：当前标签筛选，'' = 全部 */
+    tagFilter: '',
     /** 看板拖拽中的任务 */
     drag: null,
     boardBusy: false,
@@ -273,8 +276,8 @@
   // Renderers
   // ---------------------------------------------------------------------
   /** 视图 → 对应模块（待办永远可用；其它视图跟随模块开关） */
-  const VIEW_MODULE = { notes: 'notes', ai: 'ai', focus: 'focus', habits: 'habits', matrix: 'matrix', board: 'kanban' };
-  const VIEW_LABEL = { notes: '笔记', ai: 'AI 助手', focus: '专注计时', habits: '习惯打卡', matrix: '四象限矩阵', board: '看板' };
+  const VIEW_MODULE = { notes: 'notes', ai: 'ai', focus: 'focus', habits: 'habits', matrix: 'matrix', board: 'kanban', insights: 'insights' };
+  const VIEW_LABEL = { notes: '笔记', ai: 'AI 助手', focus: '专注计时', habits: '习惯打卡', matrix: '四象限矩阵', board: '看板', insights: '统计复盘' };
 
   const PROJECT_COLORS = ['#D9552A', '#3B82F6', '#10B981', '#8B5CF6', '#F59E0B', '#EC4899', '#14B8A6', '#64748B'];
   function projectById(id) {
@@ -313,8 +316,10 @@
     document.body.classList.toggle('view-habits', view === 'habits');
     document.body.classList.toggle('view-matrix', view === 'matrix');
     document.body.classList.toggle('view-board', view === 'board');
+    document.body.classList.toggle('view-insights', view === 'insights');
     document.body.classList.toggle('editing-note', view === 'notes' && !!ui.noteId);
     els.projectBar.hidden = true;
+    els.tagBar.hidden = true;
 
     const todayS = todayStr();
     const now = Date.now();
@@ -333,7 +338,9 @@
                 : '添加到看板，回车保存'
               : activeProj
                 ? `添加到「${activeProj.name}」，回车保存`
-                : '添加工作待办，回车保存';
+                : modOn('tags')
+                  ? '添加待办，支持 #标签 !1~!3'
+                  : '添加工作待办，回车保存';
     els.btnAdd.innerHTML = svg(view === 'ai' ? 'send' : 'plus', 15, 2.3);
     renderSync();
     renderModeSeg();
@@ -344,6 +351,7 @@
     else if (view === 'habits') renderHabitsView(todayS);
     else if (view === 'matrix') renderMatrixView(todayS, now);
     else if (view === 'board') renderBoardView(todayS, now);
+    else if (view === 'insights') renderInsightsView();
     else renderTasksView(todayS, now);
 
     renderPill(todayS, now);
@@ -372,6 +380,7 @@
     renderTabs(todayS);
     renderProgress(todayS);
     if (modOn('projects')) renderProjectBar(els.projectBar);
+    if (modOn('tags')) renderTagBar(els.tagBar);
 
     const prevScroll = els.list.scrollTop;
     const tab = state.config.widget.tab;
@@ -379,6 +388,8 @@
     if (pid !== ui.projectId) ui.projectId = pid;
     let tasks = state.tasks;
     if (pid) tasks = tasks.filter((t) => t.source === 'local' && t.projectId === pid);
+    if (modOn('tags') && ui.tagFilter && !allTags().includes(ui.tagFilter)) ui.tagFilter = '';
+    if (modOn('tags') && ui.tagFilter) tasks = tasks.filter((t) => (t.tags || []).includes(ui.tagFilter));
     if (tab === 'today') tasks = tasks.filter((t) => t.due && t.due <= todayS);
     else if (tab === 'important') tasks = tasks.filter((t) => t.priority >= 2);
 
@@ -1807,6 +1818,11 @@
         metas.push(h('span', { class: 'meta-project', title: `项目：${p.name}` }, dot, p.name));
       }
     }
+    if (modOn('subtasks') && Array.isArray(task.checklist) && task.checklist.length) {
+      const total = task.checklist.length;
+      const doneN = task.checklist.filter((c) => c && c.done).length;
+      metas.push(h('span', { class: `meta-subtasks${doneN === total ? ' all-done' : ''}`, title: `子任务：${doneN}/${total}` }, `☑ ${doneN}/${total}`));
+    }
     const tags = task.tags || [];
     for (const tag of tags.slice(0, 3)) metas.push(h('span', { class: 'meta-tag' }, `#${tag}`));
     if (tags.length > 3) metas.push(h('span', { class: 'meta-tag' }, `+${tags.length - 3}`));
@@ -1840,7 +1856,28 @@
         },
       });
       delBtn.innerHTML = svg('trash', 13, 2);
-      row.append(h('div', { class: 'task-actions' }, editBtn, delBtn));
+      const actions = [];
+      if (modOn('carry') && task.due && task.due < todayS) {
+        const toToday = h('button', {
+          class: 'carry-btn',
+          title: '把截止日期改到今天',
+          onclick: (e) => {
+            e.stopPropagation();
+            postponeTask(task, todayS);
+          },
+        }, '今天');
+        const toTomorrow = h('button', {
+          class: 'carry-btn',
+          title: '把截止日期顺延到明天',
+          onclick: (e) => {
+            e.stopPropagation();
+            postponeTask(task, ymdAddDays(1));
+          },
+        }, '明天');
+        actions.push(toToday, toTomorrow);
+      }
+      actions.push(editBtn, delBtn);
+      row.append(h('div', { class: 'task-actions' }, actions));
       row.addEventListener('dblclick', () => startEdit(task));
     }
     return row;
@@ -1942,6 +1979,33 @@
         repeatSel.append(o);
       }
     }
+    let tagsInput = null;
+    if (modOn('tags')) {
+      tagsInput = h('input', {
+        type: 'text',
+        value: d.tags || '',
+        placeholder: '标签：#工作 #P1（空格或逗号分隔）',
+        maxlength: 160,
+        class: 'editor-tags',
+        oninput: (e) => {
+          d.tags = e.target.value;
+        },
+        onkeydown: (e) => {
+          if (e.isComposing || e.keyCode === 229) return;
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            saveEdit(task.id);
+          } else if (e.key === 'Escape') {
+            e.preventDefault();
+            cancelEdit();
+          }
+        },
+      });
+    }
+    let checkBlock = null;
+    if (modOn('subtasks')) {
+      checkBlock = renderEditorChecklist(task);
+    }
     const row = h('div', { class: 'editor-row' }, date, sel);
     if (repeatSel) row.append(repeatSel);
     if (projectSel) row.append(projectSel);
@@ -1952,7 +2016,195 @@
       h('button', { class: 'btn btn-ghost', onclick: cancelEdit }, '取消'),
       h('button', { class: 'btn btn-primary', onclick: () => saveEdit(task.id) }, '保存'),
     );
-    return h('div', { class: 'editor' }, title, row, assignee, actions);
+    return h('div', { class: 'editor' }, title, row, assignee, tagsInput, checkBlock, actions);
+  }
+
+  /** 编辑器里的子任务清单：勾选 / 删除 / 添加（草稿态，保存任务时一并提交） */
+  function renderEditorChecklist(task) {
+    const d = ui.editDraft;
+    const wrap = h('div', { class: 'editor-checklist' });
+    wrap.append(h('div', { class: 'ec-title' }, `子任务（${(d.checklist || []).filter((c) => c.done).length}/${(d.checklist || []).length}）`));
+    (d.checklist || []).forEach((c, idx) => {
+      const cb = h('input', {
+        type: 'checkbox',
+        checked: !!c.done,
+        onchange: (e) => {
+          c.done = !!e.target.checked;
+        },
+      });
+      const del = h('button', {
+        class: 'ec-del',
+        title: '删除这一步',
+        'aria-label': '删除这一步',
+        onclick: () => {
+          d.checklist.splice(idx, 1);
+          render();
+        },
+      }, '×');
+      wrap.append(h('div', { class: `ec-row${c.done ? ' done' : ''}` }, cb, h('span', { class: 'ec-text' }, c.text), del));
+    });
+    const stepInput = h('input', {
+      type: 'text',
+      class: 'ec-input',
+      placeholder: '添加一步，回车确认',
+      maxlength: 200,
+      value: d.newStep || '',
+      oninput: (e) => {
+        d.newStep = e.target.value;
+      },
+      onkeydown: (e) => {
+        if (e.isComposing || e.keyCode === 229) return;
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          addEditStep();
+        } else if (e.key === 'Escape') {
+          e.preventDefault();
+          cancelEdit();
+        }
+      },
+    });
+    const addBtn = h('button', { class: 'ec-add', title: '添加子任务', onclick: () => addEditStep() }, '＋');
+    wrap.append(h('div', { class: 'ec-add-row' }, stepInput, addBtn));
+    return wrap;
+  }
+
+  function addEditStep() {
+    const d = ui.editDraft;
+    if (!d) return;
+    const text = String(d.newStep || '').replace(/\s+/g, ' ').trim();
+    if (!text) return;
+    if ((d.checklist || []).length >= 30) {
+      showToast('子任务最多 30 条', 'info', 2000);
+      return;
+    }
+    d.checklist.push({ id: `c${Date.now().toString(36)}${Math.floor(Math.random() * 1000)}`, text, done: false });
+    d.newStep = '';
+    render();
+  }
+
+  function parseTagInput(text) {
+    const out = [];
+    for (const raw of String(text || '').split(/[\s,，、]+/)) {
+      const t = raw.replace(/^#+/, '').replace(/\s+/g, '').slice(0, 20);
+      if (t && !out.includes(t)) out.push(t);
+      if (out.length >= 8) break;
+    }
+    return out;
+  }
+
+  function allTags() {
+    const set = new Set();
+    for (const t of (state && state.tasks) || []) {
+      for (const x of t.tags || []) set.add(x);
+    }
+    return [...set].sort((a, b) => a.localeCompare(b, 'zh-Hans-CN'));
+  }
+
+  function renderTagBar(container) {
+    const tags = allTags();
+    container.textContent = '';
+    if (!tags.length) {
+      container.hidden = true;
+      return;
+    }
+    container.hidden = false;
+    if (ui.tagFilter && !tags.includes(ui.tagFilter)) ui.tagFilter = '';
+    const counts = new Map();
+    for (const t of state.tasks) {
+      for (const x of t.tags || []) counts.set(x, (counts.get(x) || 0) + 1);
+    }
+    const chips = h('div', { class: 'tag-chips' });
+    const mk = (tag, label, count, active) =>
+      h('button', {
+        class: `tag-chip${active ? ' active' : ''}`,
+        title: tag ? `只看 #${tag}` : '显示全部标签',
+        onclick: () => {
+          ui.tagFilter = ui.tagFilter === tag ? '' : tag;
+          render();
+        },
+      }, label, count ? h('span', { class: 'tag-count' }, String(count)) : null);
+    chips.append(mk('', '全部标签', 0, !ui.tagFilter));
+    for (const t of tags) chips.append(mk(t, `#${t}`, counts.get(t) || 0, ui.tagFilter === t));
+    container.append(chips);
+  }
+
+  async function postponeTask(task, date) {
+    const res = await api.taskUpdate(task.id, { due: date });
+    if (!res || !res.ok) {
+      showToast((res && res.error) || '顺延失败', 'error', 2600);
+      return;
+    }
+    showToast(date === todayStr() ? '已安排到今天' : '已顺延到明天', 'success', 1800);
+  }
+
+  function ymdAddDays(n) {
+    const d = new Date();
+    d.setHours(0, 0, 0, 0);
+    d.setDate(d.getDate() + n);
+    return ymd(d);
+  }
+
+  // ---------------------------------------------------------------------
+  // 可选模块：统计复盘（insights）
+  // ---------------------------------------------------------------------
+  function renderInsightsView() {
+    els.notesBar.hidden = true;
+    els.aiBar.hidden = true;
+    els.noteEditor.hidden = true;
+    els.list.hidden = false;
+    els.list.textContent = '';
+    els.footnote.textContent = '';
+    const ins = state.insights || { week: [], open: 0, done: 0, todayDone: 0, overdue: 0, projectStats: [] };
+    const wrap = h('div', { class: 'ins-view' });
+    const cards = [
+      ['未完成', ins.open, ''],
+      ['今日完成', ins.todayDone, 'ok'],
+      ['逾期', ins.overdue, ins.overdue ? 'warn' : ''],
+      ['累计完成', ins.done, ''],
+    ];
+    const grid = h('div', { class: 'ins-cards' });
+    for (const [label, value, cls] of cards) {
+      grid.append(h('div', { class: `ins-card ${cls}` }, h('div', { class: 'ins-value' }, String(value)), h('div', { class: 'ins-label' }, label)));
+    }
+    wrap.append(grid);
+
+    const week = ins.week || [];
+    const max = Math.max(1, ...week.map((d) => d.count));
+    const chart = h('div', { class: 'ins-block' });
+    chart.append(h('div', { class: 'ins-title' }, '近 7 天完成'));
+    const bars = h('div', { class: 'ins-bars' });
+    for (const d of week) {
+      const bar = h('div', { class: 'ins-bar-col', title: `${d.date}：完成 ${d.count} 项` });
+      const fill = h('div', { class: `ins-bar${d.count ? '' : ' zero'}` });
+      fill.style.height = `${Math.max(4, Math.round((d.count / max) * 100))}%`;
+      bar.append(h('span', { class: 'ins-bar-num' }, d.count ? String(d.count) : ''), h('div', { class: 'ins-bar-track' }, fill), h('span', { class: 'ins-bar-label' }, d.label));
+      bars.append(bar);
+    }
+    chart.append(bars);
+    wrap.append(chart);
+
+    const pstats = ins.projectStats || [];
+    const pb = h('div', { class: 'ins-block' });
+    pb.append(h('div', { class: 'ins-title' }, '项目进度'));
+    if (!pstats.length) {
+      pb.append(h('div', { class: 'ins-empty' }, modOn('projects') ? '还没有项目，去待办视图的项目条里新建一个' : '开启「多项目」模块后，这里会显示各项目的进度'));
+    }
+    for (const p of pstats) {
+      const pct = p.total ? Math.round((p.done / p.total) * 100) : 0;
+      const row = h('div', { class: 'ins-proj' });
+      const dot = h('i');
+      dot.style.background = p.color || PROJECT_COLORS[0];
+      const track = h('div', { class: 'ins-proj-track' }, h('i'));
+      track.firstChild.style.width = `${pct}%`;
+      track.firstChild.style.background = p.color || PROJECT_COLORS[0];
+      row.append(
+        h('div', { class: 'ins-proj-head' }, h('span', { class: 'meta-project' }, dot, p.name), h('span', { class: 'ins-proj-num' }, `未完成 ${p.open} · 已完成 ${p.done}`)),
+        track,
+      );
+      pb.append(row);
+    }
+    wrap.append(pb);
+    els.list.append(wrap);
   }
 
   function renderDoneSection() {
@@ -2121,7 +2373,13 @@
   function startEdit(task) {
     if (ui.editingId === task.id) return;
     ui.editingId = task.id;
-    ui.editDraft = { title: task.title, due: task.due || '', priority: task.priority || 0, assignee: task.assignee || '', repeat: task.repeat || '', projectId: task.projectId || '' };
+    ui.editDraft = {
+      title: task.title, due: task.due || '', priority: task.priority || 0, assignee: task.assignee || '',
+      repeat: task.repeat || '', projectId: task.projectId || '',
+      tags: (task.tags || []).join(' '),
+      checklist: (task.checklist || []).map((c) => ({ id: c.id, text: c.text, done: !!c.done })),
+      newStep: '',
+    };
     render();
   }
 
@@ -2142,6 +2400,8 @@
     const patch = { title, due: d.due || null, priority: d.priority, assignee: (d.assignee || '').trim() };
     if (modOn('repeat')) patch.repeat = d.repeat || '';
     if (modOn('projects')) patch.projectId = d.projectId || '';
+    if (modOn('tags')) patch.tags = parseTagInput(d.tags || '');
+    if (modOn('subtasks')) patch.checklist = (d.checklist || []).filter((c) => c && String(c.text || '').trim());
     const res = await api.taskUpdate(id, patch);
     if (!res.ok) {
       showToast(res.error || '保存失败', 'error', 3000);
@@ -2157,7 +2417,7 @@
   // ---------------------------------------------------------------------
   async function setView(view) {
     if (!state) return;
-    const known = ['tasks', 'notes', 'ai', 'focus', 'habits', 'matrix', 'board'];
+    const known = ['tasks', 'notes', 'ai', 'focus', 'habits', 'matrix', 'board', 'insights'];
     let next = known.includes(view) ? view : 'tasks';
     if (!viewAllowed(next)) {
       showToast(`「${VIEW_LABEL[next] || next}」模块没有启用：到「设置 → 模块」里打开`, 'info', 2800);
@@ -2391,6 +2651,23 @@
         text = m[2].trim();
       }
     }
+    let quickTags = [];
+    let quickPriority = 0;
+    if (modOn('tags')) {
+      // 快速添加：#工作 #P1 → 标签；!1 / !2 / !3 → 低 / 中 / 高优先级（!高 也行）
+      text = text
+        .replace(/(^|\s)#([^\s#]+)/g, (_m, sp, tag) => {
+          const t = tag.replace(/\s+/g, '').slice(0, 20);
+          if (t && !quickTags.includes(t) && quickTags.length < 8) quickTags.push(t);
+          return sp;
+        })
+        .replace(/(^|\s)!(高|中|低|[1-3])(?=\s|$)/g, (_m, sp, p) => {
+          quickPriority = { 高: 3, 中: 2, 低: 1, 1: 1, 2: 2, 3: 3 }[p] || 0;
+          return sp;
+        })
+        .replace(/\s+/g, ' ')
+        .trim();
+    }
     if (!text) {
       els.quickAdd.focus();
       return;
@@ -2400,6 +2677,10 @@
     if (modOn('projects')) {
       const pid = activeProjectId();
       if (pid) payload.projectId = pid;
+    }
+    if (modOn('tags')) {
+      if (quickTags.length) payload.tags = quickTags;
+      if (quickPriority) payload.priority = quickPriority;
     }
     const res = await api.taskAdd(payload);
     ui.adding = false;

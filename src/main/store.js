@@ -6,7 +6,9 @@ const fsp = fs.promises;
 const path = require('node:path');
 const { safeStorage } = require('electron');
 const { DEFAULT_FILTER, normalizeFilter } = require('./dida/filter');
-const { normalizeTask, normalizeNote, normalizeProject, PROJECT_COLORS, cleanProjectColor } = require('./sync/merge');
+const {
+  normalizeTask, normalizeNote, normalizeProject, normalizeTags, normalizeChecklist, PROJECT_COLORS, cleanProjectColor,
+} = require('./sync/merge');
 const { normalizeDispatch } = require('./team');
 const { isDateStr, todayStr, REPEAT_OPTIONS } = require('./util/dates');
 
@@ -57,6 +59,10 @@ const DEFAULT_CONFIG = {
     matrix: false,
     projects: false,
     kanban: false,
+    subtasks: false,
+    tags: false,
+    insights: false,
+    carry: false,
   },
   sync: {
     provider: 'off',
@@ -421,7 +427,7 @@ class Store {
     this.meta.localUpdatedAt = Date.now();
   }
 
-  addTask({ title, due, priority, notes, assignee, repeat, projectId, status } = {}) {
+  addTask({ title, due, priority, notes, assignee, repeat, projectId, status, tags, checklist } = {}) {
     const t = String(title == null ? '' : title).replace(/\s+/g, ' ').trim().slice(0, 300);
     if (!t) throw new Error('任务内容不能为空');
     const now = Date.now();
@@ -437,6 +443,8 @@ class Store {
       repeat: REPEAT_OPTIONS.includes(repeat) ? repeat : '',
       projectId: typeof projectId === 'string' ? projectId.slice(0, 80) : '',
       status: ['todo', 'doing'].includes(status) ? status : '',
+      tags: normalizeTags(tags),
+      checklist: normalizeChecklist(checklist),
       createdAt: now,
       updatedAt: now,
       deleted: false,
@@ -468,6 +476,8 @@ class Store {
     if ('repeat' in patch) t.repeat = REPEAT_OPTIONS.includes(patch.repeat) ? patch.repeat : '';
     if ('projectId' in patch) t.projectId = typeof patch.projectId === 'string' ? patch.projectId.slice(0, 80) : '';
     if ('status' in patch) t.status = ['todo', 'doing'].includes(patch.status) ? patch.status : '';
+    if ('tags' in patch) t.tags = normalizeTags(patch.tags);
+    if ('checklist' in patch) t.checklist = normalizeChecklist(patch.checklist);
     t.updatedAt = Date.now();
     this._touch();
     this.scheduleDataSave();

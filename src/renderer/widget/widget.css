@@ -2876,3 +2876,337 @@ body.view-board .list {
   border-color: var(--accent);
   color: var(--accent-ink);
 }
+
+/* ==========================================================================
+   Optional modules: 子任务（subtasks）· 标签（tags）· 逾期顺延（carry）· 统计（insights）
+   ========================================================================== */
+
+.tag-bar {
+  flex: 1 0 100%;
+  min-width: 0;
+  padding-top: 5px;
+}
+.tag-bar[hidden] {
+  display: none !important;
+}
+.tag-chips {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  overflow-x: auto;
+  padding: 1px 1px 2px;
+  scrollbar-width: none;
+}
+.tag-chips::-webkit-scrollbar {
+  display: none;
+}
+.tag-chip {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 7px;
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--ink-2);
+  font-family: inherit;
+  font-size: 10.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.tag-chip:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+.tag-chip.active {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.tag-count {
+  font-size: 9.5px;
+  opacity: 0.75;
+}
+.meta-subtasks {
+  padding: 0 6px;
+  border-radius: 99px;
+  background: var(--input-bg);
+  color: var(--ink-2);
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1.55;
+  white-space: nowrap;
+}
+.meta-subtasks.all-done {
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+.carry-btn {
+  flex: none;
+  height: 22px;
+  padding: 0 6px;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  background: var(--input-bg);
+  color: var(--accent);
+  font-family: inherit;
+  font-size: 10px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.carry-btn:hover {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.editor-tags {
+  width: 100%;
+  height: 30px;
+  padding: 0 9px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--card-solid);
+  color: var(--ink);
+  font-family: inherit;
+  font-size: 11.5px;
+  outline: none;
+}
+.editor-tags:focus {
+  border-color: var(--accent);
+}
+.editor-checklist {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 6px 7px;
+  border-radius: 9px;
+  background: var(--input-bg);
+  border: 1px solid var(--line);
+}
+.ec-title {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--ink-2);
+  padding: 0 1px 2px;
+}
+.ec-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 1px;
+}
+.ec-row input[type='checkbox'] {
+  flex: none;
+  width: 13px;
+  height: 13px;
+  accent-color: var(--accent);
+  margin: 0;
+}
+.ec-text {
+  flex: 1;
+  min-width: 0;
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.ec-row.done .ec-text {
+  color: var(--ink-3);
+  text-decoration: line-through;
+}
+.ec-del {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--ink-3);
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+}
+.ec-del:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+.ec-add-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 2px;
+}
+.ec-input {
+  flex: 1;
+  min-width: 0;
+  height: 26px;
+  padding: 0 8px;
+  border-radius: 7px;
+  border: 1px solid var(--line);
+  background: var(--card-solid);
+  color: var(--ink);
+  font-family: inherit;
+  font-size: 11px;
+  outline: none;
+}
+.ec-input:focus {
+  border-color: var(--accent);
+}
+.ec-add {
+  flex: none;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--card-solid);
+  color: var(--ink-2);
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+}
+.ec-add:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+/* ---- Insights ---- */
+body.view-insights .sub,
+body.view-insights .ft {
+  display: none;
+}
+.ins-view {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 4px 2px 10px;
+  overflow-y: auto;
+}
+.ins-cards {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+.ins-card {
+  padding: 8px 4px 7px;
+  border-radius: 10px;
+  background: var(--input-bg);
+  border: 1px solid var(--line);
+  text-align: center;
+}
+.ins-value {
+  font-size: 19px;
+  font-weight: 750;
+  line-height: 1.15;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+.ins-card.ok .ins-value {
+  color: var(--accent);
+}
+.ins-card.warn .ins-value {
+  color: var(--danger, #d14343);
+}
+.ins-label {
+  margin-top: 2px;
+  font-size: 10px;
+  color: var(--ink-3);
+}
+.ins-block {
+  padding: 9px 9px 8px;
+  border-radius: 11px;
+  background: var(--input-bg);
+  border: 1px solid var(--line);
+}
+.ins-title {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--ink);
+  margin-bottom: 6px;
+}
+.ins-bars {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 5px;
+  align-items: end;
+}
+.ins-bar-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  min-width: 0;
+}
+.ins-bar-num {
+  height: 12px;
+  font-size: 9.5px;
+  font-weight: 650;
+  color: var(--ink-2);
+  font-variant-numeric: tabular-nums;
+}
+.ins-bar-track {
+  display: flex;
+  align-items: flex-end;
+  width: 100%;
+  max-width: 22px;
+  height: 72px;
+  border-radius: 6px;
+  background: var(--card-solid);
+  border: 1px solid var(--line);
+  overflow: hidden;
+}
+.ins-bar {
+  width: 100%;
+  border-radius: 4px 4px 0 0;
+  background: var(--accent);
+  min-height: 3px;
+}
+.ins-bar.zero {
+  background: var(--line-strong);
+  opacity: 0.5;
+}
+.ins-bar-label {
+  font-size: 9.5px;
+  color: var(--ink-3);
+  white-space: nowrap;
+}
+.ins-empty {
+  font-size: 11px;
+  color: var(--ink-3);
+  line-height: 1.6;
+}
+.ins-proj {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 4px 0;
+}
+.ins-proj-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.ins-proj-num {
+  margin-left: auto;
+  font-size: 10px;
+  color: var(--ink-3);
+  white-space: nowrap;
+}
+.ins-proj-track {
+  height: 5px;
+  border-radius: 99px;
+  background: var(--card-solid);
+  overflow: hidden;
+}
+.ins-proj-track i {
+  display: block;
+  height: 100%;
+  border-radius: 99px;
+  min-width: 2px;
+  opacity: 0.9;
+}

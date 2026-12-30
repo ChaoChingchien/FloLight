@@ -1,0 +1,62 @@
+package main
+
+import (
+	"embed"
+	"io/fs"
+	"os"
+	"path/filepath"
+
+	"github.com/wailsapp/wails/v2"
+	"github.com/wailsapp/wails/v2/pkg/options"
+	"github.com/wailsapp/wails/v2/pkg/options/assetserver"
+	"github.com/wailsapp/wails/v2/pkg/options/windows"
+)
+
+//go:embed all:frontend/dist
+var embeddedAssets embed.FS
+
+func main() {
+	bk := newBackend()
+	assets, err := fs.Sub(embeddedAssets, "frontend/dist")
+	if err != nil {
+		panic(err)
+	}
+	width, height := 364, 560
+	if win, ok := bk.store.cfgGet("window").(M); ok && win != nil {
+		if w := intOf(win["width"]); w >= 300 && w <= 640 {
+			width = w
+		}
+		if h := intOf(win["height"]); h >= 380 && h <= 900 {
+			height = h
+		}
+	}
+	webviewData := filepath.Join(bk.store.dir, "webview2")
+	_ = os.MkdirAll(webviewData, 0o755)
+
+	err = wails.Run(&options.App{
+		Title:            "浮签",
+		Width:            width,
+		Height:           height,
+		MinWidth:         300,
+		MinHeight:        380,
+		MaxWidth:         640,
+		MaxHeight:        900,
+		Frameless:        true,
+		AlwaysOnTop:      true,
+		BackgroundColour: &options.RGBA{R: 0, G: 0, B: 0, A: 0},
+		AssetServer:      &assetserver.Options{Assets: assets},
+		OnStartup:        bk.startup,
+		OnBeforeClose:    bk.onBeforeClose,
+		Bind:             []interface{}{bk},
+		Windows: &windows.Options{
+			WebviewIsTransparent:              true,
+			WindowIsTranslucent:               true,
+			DisableFramelessWindowDecorations: false,
+			WebviewUserDataPath:               webviewData,
+			WebviewGpuIsDisabled:              false,
+		},
+	})
+	if err != nil {
+		println("ERR:", err.Error())
+	}
+}

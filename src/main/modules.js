@@ -50,6 +50,22 @@ const MODULES = [
     id: 'kanban', name: '看板视图', kind: 'ext', tab: null, defaultOn: false,
     desc: '浮窗新增「看板」视图：本机待办按「待办 / 进行中 / 已完成」三列展示，可拖拽或点按钮推进；配合「多项目」可只看某个项目的看板。',
   },
+  {
+    id: 'subtasks', name: '子任务清单', kind: 'ext', tab: null, defaultOn: false,
+    desc: '给一条待办拆出可逐项勾选的步骤：任务行显示「已完成/总数」，编辑任务时增删步骤，全部勾完不会自动完成任务。关掉后：步骤数据保留、界面不显示。',
+  },
+  {
+    id: 'tags', name: '标签', kind: 'ext', tab: null, defaultOn: false,
+    desc: '给本地待办打 #标签：快速添加时直接写 #工作 #P1 会自动识别，编辑任务时可增删标签，上方出现标签筛选。关掉后：标签数据保留、不显示。',
+  },
+  {
+    id: 'insights', name: '统计复盘', kind: 'ext', tab: null, defaultOn: false,
+    desc: '浮窗新增「统计」视图：近 7 天完成趋势、当前未完成 / 逾期 / 今日完成数量，以及各项目的进度。',
+  },
+  {
+    id: 'carry', name: '逾期顺延', kind: 'ext', tab: null, defaultOn: false,
+    desc: '逾期的本机待办行上出现「今天 / 明天」快捷按钮，一键把日期挪到今天或明天，不用打开编辑器。',
+  },
 ];
 
 /** 某个模块当前是否启用（旧配置里没有 modules 字段时按默认值：基础模块开、扩展模块关） */

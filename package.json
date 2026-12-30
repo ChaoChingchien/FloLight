@@ -13,7 +13,9 @@
     "android": "node scripts/build-android.js",
     "android:icons": "python scripts/make_android_icons.py",
     "android:release": "node scripts/build-android-release.js",
-    "package:installer": "electron-builder --win nsis --x64 --publish never"
+    "package:installer": "electron-builder --win nsis --x64 --publish never",
+    "lite": "node scripts/build-lite.js",
+    "lite:build": "node scripts/build-lite.js"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1197.0"
