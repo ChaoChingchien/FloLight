@@ -4,7 +4,6 @@ package main
 
 import (
 	"os"
-	"path/filepath"
 	"sync"
 
 	toast "git.sr.ht/~jackmordaunt/go-toast/v2"
@@ -56,7 +55,7 @@ var toastOnce sync.Once
 func initToast() {
 	toastOnce.Do(func() {
 		exe, _ := os.Executable()
-		icon := filepath.Join(os.TempDir(), "FloLight-tray.ico")
+		icon := trayIconPath()
 		_ = toast.SetAppData(toast.AppData{
 			AppID:         "FloLight",
 			ActivationExe: exe,

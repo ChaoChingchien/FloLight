@@ -69,6 +69,8 @@
 - **密钥 DPAPI 加密**（`lite/secrets_dpapi_windows.go` + `store.go`）：
   - `secrets.json` 保存为 `{"format":"dpapi","v":1,"data":"<base64>"}`，明文 JSON 经过 `CryptProtectData`（当前 Windows 用户密钥，`CRYPTPROTECT_UI_FORBIDDEN`）加密，换一台机器或换一个 Windows 账号无法解开。
   - **兼容旧明文**：如果读到旧版直接存放 `{"ai.apiKey":"..."}` 格式的 `secrets.json`，会自动正常读取，并在本次保存（首次打开即触发一次迁移写入）后改写为 DPAPI 格式。
+  - **MCP Token 同样走 DPAPI**：`mcp.token` 已纳入密钥项，存在加密后的 `secrets.json` 中，不再写入 `config.json`（也不允许通过 `config:set mcp.token` 明文写入）。旧版 `config.json` 里的明文 `mcp.token` 会在启动时自动迁入 `secrets.json` 并清理配置；通过 `secret:set("mcp.token", ...)` 更新也会立即重启 MCP 服务生效。
+  - **解密失败不破坏原文件**：若 `secrets.json` 无法在当前 Windows 用户下解密（损坏或来自别的机器），会标记 `secretsDecryptFailed` 并启动时给出错误提示，保留原文件不被 `flush()` 覆盖；只有用户主动重新写入密钥（或强制轮换 Token）后才恢复持久化写入。
   - 状态里 `secureStorage` 会真实反映是否由 DPAPI 保护；「设置 → 数据」页的明文警告横幅在 DPAPI 可用且生效时不再显示。
 - **本地每日滚动备份**：每次写入 `data.json` 前，先把当前磁盘上的旧 `data.json` 快照复制到 `backups/data-YYYY-MM-DD.json`（同一天只保留当天第一次写入前的版本），并只保留按日期最新的 **7 份**（超出自动删除最旧的）。恢复时把备份文件内容复制回数据目录的 `data.json`（建议先退出浮光再覆盖）。
 - **快照 `schemaVersion` 与未知字段保留**：
@@ -88,7 +90,7 @@
 
 开启路径：**设置 → 模块 → 本地 MCP 服务**。模块说明卡（仅在开启时出现）里会直接显示接口地址与 Bearer Token，可复制或「重新生成」（轮换后旧 Token 立即失效）。
 
-- **网络与鉴权**：只监听 `127.0.0.1`（默认端口 `38471`，配置项 `mcp.port`），路径 `/mcp`，仅接受 HTTP `POST`（JSON-RPC 2.0）。所有请求必须带 `Authorization: Bearer <token>`，否则返回 `401`（`WWW-Authenticate: Bearer`）。关闭模块即关闭 HTTP Server 并释放端口。
+- **网络与鉴权**：只监听 `127.0.0.1`（默认端口 `38471`，配置项 `mcp.port`），路径 `/mcp`，仅接受 HTTP `POST`（JSON-RPC 2.0）。所有请求必须带 `Authorization: Bearer <token>`，否则返回 `401`（`WWW-Authenticate: Bearer`）。若请求带 `Origin` 头，非本机来源（非 `localhost` / `127.0.0.1` / `[::1]`）直接返回 `403`；无 `Origin` 的本地客户端请求正常放行。服务设了 `ReadHeaderTimeout: 5s` / `WriteTimeout: 15s` 防慢连接挂住。关闭模块即关闭 HTTP Server 并释放端口。
 - **支持的 MCP 方法**：`initialize`、`ping`、`notifications/*`、`tools/list`、`tools/call`（Streamable HTTP 的 JSON 响应模式；不支持 SSE 流式长连接）。
 - **暴露的工具**：
 
@@ -115,7 +117,7 @@
 }
 ```
 
-> 安全提示：Token 保存在本机 `config.json`（`mcp.token`）中，用于本机客户端连接。它只保护本地端口，不要把端口转发到局域网 / 公网；泄露后在模块页点「重新生成」即可。
+> 安全提示：Token 保存在 DPAPI 加密的 `secrets.json`（键 `mcp.token`）中，不在 `config.json` 里存明文。它只保护本地端口，不要把端口转发到局域网 / 公网；泄露后在模块页点「重新生成」即可。
 
 ## 轻量版暂未支持 / 已知差异
 

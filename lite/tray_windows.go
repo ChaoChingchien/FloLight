@@ -3,6 +3,7 @@
 package main
 
 import (
+	"bytes"
 	_ "embed"
 	"os"
 	"path/filepath"
@@ -38,6 +39,7 @@ var (
 	procSetForeground  = user32.NewProc("SetForegroundWindow")
 	procLoadImage      = user32.NewProc("LoadImageW")
 	procLoadIcon       = user32.NewProc("LoadIconW")
+	procDestroyIcon    = user32.NewProc("DestroyIcon")
 	procShellNotify    = shell32DLL.NewProc("Shell_NotifyIconW")
 	procModuleHandle   = kernel32DLLTray.NewProc("GetModuleHandleW")
 )
@@ -45,6 +47,7 @@ var (
 const (
 	wmAppTray         = 0x8000 + 1
 	wmAppReloadHotkey = 0x8000 + 2
+	wmAppQuit         = 0x8000 + 3
 	wmHotkeyMsg       = 0x0312
 	wmLButtonUp       = 0x0202
 	wmLButtonDblClk   = 0x0203
@@ -145,6 +148,9 @@ func trayWndProc(hwnd, msg, wparam, lparam uintptr) uintptr {
 			tm.applyHotkey()
 		}
 		return 0
+	case wmAppQuit:
+		procPostQuitMsg.Call(0)
+		return 0
 	}
 	r, _, _ := procDefWindowProc.Call(hwnd, msg, wparam, lparam)
 	return r
@@ -197,10 +203,19 @@ func (tm *trayManager) loop() {
 	}
 }
 
+func trayIconPath() string {
+	dir := os.TempDir()
+	if b != nil && b.store != nil && b.store.dir != "" {
+		dir = b.store.dir
+	}
+	return filepath.Join(dir, "FloLight-tray.ico")
+}
+
 func loadTrayHIcon() uintptr {
-	// 把内嵌的 icon.ico 落到临时目录，用 LoadImageW 读成 HICON；失败则退回系统默认图标。
-	p := filepath.Join(os.TempDir(), "FloLight-tray.ico")
-	if _, err := os.Stat(p); err != nil {
+	// 把内嵌的 icon.ico 落到数据目录（内容变更时自动覆盖），用 LoadImageW 读成 HICON；失败则退回系统默认图标。
+	p := trayIconPath()
+	if existing, err := os.ReadFile(p); err != nil || !bytes.Equal(existing, trayIconBytes) {
+		_ = os.MkdirAll(filepath.Dir(p), 0o755)
 		_ = os.WriteFile(p, trayIconBytes, 0o644)
 	}
 	pp, _ := syscall.UTF16PtrFromString(p)
@@ -232,14 +247,25 @@ func (tm *trayManager) addIcon(hwnd uintptr) {
 
 func (tm *trayManager) removeIcon() {
 	tm.mu.Lock()
-	hwnd, added := tm.hwnd, tm.added
+	hwnd, added, hIcon, hkOK := tm.hwnd, tm.added, tm.hIcon, tm.hkOK
 	tm.added = false
+	tm.hIcon = 0
+	tm.hkOK = false
 	tm.mu.Unlock()
-	if hwnd == 0 || !added {
+	if hwnd == 0 {
 		return
 	}
-	nid := notifyIconDataW{cbSize: uint32(unsafe.Sizeof(notifyIconDataW{})), hWnd: hwnd, uID: 1}
-	procShellNotify.Call(2 /*NIM_DELETE*/, uintptr(unsafe.Pointer(&nid)))
+	if hkOK {
+		procUnregisterHK.Call(hwnd, 1)
+	}
+	if added {
+		nid := notifyIconDataW{cbSize: uint32(unsafe.Sizeof(notifyIconDataW{})), hWnd: hwnd, uID: 1}
+		procShellNotify.Call(2 /*NIM_DELETE*/, uintptr(unsafe.Pointer(&nid)))
+	}
+	if hIcon != 0 {
+		procDestroyIcon.Call(hIcon)
+	}
+	procPostMessage.Call(hwnd, wmAppQuit, 0, 0)
 }
 
 // applyHotkey 在托盘窗口线程上重新注册全局快捷键。

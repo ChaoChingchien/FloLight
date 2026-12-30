@@ -116,6 +116,9 @@ func (a *Backend) startup(ctx context.Context) {
 	} else if autoLaunchRegistered() {
 		_ = setAutoLaunch(false)
 	}
+	if a.store.secretsDecryptFailed {
+		a.toast("secrets.json 无法在本机解密，原文件已保留，请重新填写密钥", "error", 6000)
+	}
 	go a.backgroundLoop()
 	go a.reminderLoop()
 }
@@ -439,6 +442,10 @@ func (a *Backend) dispatch(channel string, args []json.RawMessage) (string, erro
 		}
 		if err := a.store.setSecret(key, argStr(args, 1)); err != nil {
 			return "", &appErr{err.Error()}
+		}
+		if key == "mcp.token" {
+			// 通过凭据接口更新 MCP Token 时，重启本地服务让新 Token 立即生效
+			a.restartMCP()
 		}
 		a.broadcast()
 		return okJSON(), nil
@@ -923,7 +930,7 @@ func (a *Backend) handleConfigSet(path string, value any) (string, error) {
 	if path == "shortcutEnabled" || path == "shortcut" {
 		a.reloadHotkey()
 	}
-	if path == "mcp.port" || path == "mcp.token" {
+	if path == "mcp.port" {
 		a.restartMCP()
 	}
 	if strings.HasPrefix(path, "modules.") {
@@ -965,18 +972,29 @@ func (a *Backend) handleCollapse(flag bool) (string, error) {
 		a.store.cfg["window"] = win
 	}
 	wasCollapsed := truthy(a.store.cfg["widget"].(M)["collapsed"])
+	savedW, savedH := int(numf(win["width"])), int(numf(win["height"]))
+	savedX, hasSavedX := win["x"].(float64)
+	savedY := numf(win["y"])
 	a.store.mu.Unlock()
 
 	if flag {
-		// 记住展开态的位置和尺寸（仅在之前是展开态时更新，避免把 204×56 存进去）
+		// 记住展开态的位置和尺寸（先在锁外读取窗口状态，再加锁写回 cfg，避免并发 map 读写）
 		if !wasCollapsed {
 			x, y := runtime.WindowGetPosition(a.ctx)
 			w, h := runtime.WindowGetSize(a.ctx)
-			if w >= 300 && h >= 380 {
-				win["width"] = float64(w)
-				win["height"] = float64(h)
+			a.store.mu.Lock()
+			wm, _ := a.store.cfg["window"].(M)
+			if wm == nil {
+				wm = M{"width": float64(364), "height": float64(560)}
+				a.store.cfg["window"] = wm
 			}
-			win["x"], win["y"] = float64(x), float64(y)
+			if w >= 300 && h >= 380 {
+				wm["width"] = float64(w)
+				wm["height"] = float64(h)
+			}
+			wm["x"], wm["y"] = float64(x), float64(y)
+			a.store.saveConfigLocked()
+			a.store.mu.Unlock()
 		}
 		// Wails 窗口默认 MinWidth=300 / MinHeight=380 会把收起尺寸 204×56 夹回去，
 		// 必须先放宽最小尺寸再缩小窗口（否则会出现“胶囊悬在大白框中间”的现象）。
@@ -985,7 +1003,7 @@ func (a *Backend) handleCollapse(flag bool) (string, error) {
 		runtime.WindowSetSize(a.ctx, pillWidth, pillHeight)
 		// 收起时保持窗口位置在屏幕内
 	} else {
-		w, h := int(numf(win["width"])), int(numf(win["height"]))
+		w, h := savedW, savedH
 		if w < 300 {
 			w = 364
 		}
@@ -995,8 +1013,8 @@ func (a *Backend) handleCollapse(flag bool) (string, error) {
 		runtime.WindowSetMinSize(a.ctx, 300, 380)
 		runtime.WindowSetMaxSize(a.ctx, 640, 900)
 		runtime.WindowSetSize(a.ctx, w, h)
-		if x, ok := win["x"].(float64); ok {
-			runtime.WindowSetPosition(a.ctx, int(x), int(numf(win["y"])))
+		if hasSavedX {
+			runtime.WindowSetPosition(a.ctx, int(savedX), int(savedY))
 		}
 	}
 	_ = a.store.setConfigPath("widget.collapsed", flag)

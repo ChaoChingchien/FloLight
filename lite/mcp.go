@@ -10,6 +10,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"sort"
 	"strings"
 	"time"
@@ -34,20 +35,39 @@ func randomToken() string {
 	return hex.EncodeToString(b)
 }
 
-// ensureMcpToken 返回现有 token；没有时生成一个并写入 config.json。
+// ensureMcpToken 返回现有 token；优先从 DPAPI 加密的 secrets.json 读取，没有时生成并写入。
 func (s *Store) ensureMcpToken(force bool) string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	m, _ := s.cfg["mcp"].(M)
 	if m == nil {
-		m = M{"port": float64(mcpDefaultPort), "token": ""}
+		m = M{"port": float64(mcpDefaultPort)}
 		s.cfg["mcp"] = m
 	}
-	tok := str(m["token"])
+	tok := str(s.secrets["mcp.token"])
+	if _, exists := m["token"]; exists {
+		if oldTok := strings.TrimSpace(str(m["token"])); oldTok != "" && tok == "" && !s.secretsDecryptFailed {
+			tok = oldTok
+			s.secrets["mcp.token"] = tok
+			s.saveSecretsLocked()
+		}
+		delete(m, "token")
+		s.saveConfigLocked()
+	}
+	// 解密失败保护：非强制生成时不要清掉保护标记、不要覆盖原 secrets.json，
+	// 只在本次运行内存里给 MCP 一个临时 token。
+	if s.secretsDecryptFailed && !force {
+		if tok == "" {
+			tok = randomToken()
+			s.secrets["mcp.token"] = tok
+		}
+		return tok
+	}
 	if force || tok == "" {
 		tok = randomToken()
-		m["token"] = tok
-		s.saveConfigLocked()
+		s.secretsDecryptFailed = false
+		s.secrets["mcp.token"] = tok
+		s.saveSecretsLocked()
 	}
 	return tok
 }
@@ -86,7 +106,11 @@ func (a *Backend) startMCP() {
 		return
 	}
 	srv := &mcpServer{a: a, port: port, token: token, ln: ln}
-	srv.srv = &http.Server{Handler: http.HandlerFunc(srv.handle)}
+	srv.srv = &http.Server{
+		Handler:           http.HandlerFunc(srv.handle),
+		ReadHeaderTimeout: 5 * time.Second,
+		WriteTimeout:      15 * time.Second,
+	}
 	a.mcpMu.Lock()
 	a.mcp = srv
 	a.mcpMu.Unlock()
@@ -134,7 +158,7 @@ func (a *Backend) handleMcpRotateToken() (string, error) {
 }
 
 func (a *Backend) mcpInfo() M {
-	token := str(a.store.cfgGet("mcp.token"))
+	token := a.store.getSecret("mcp.token")
 	port := intOf(a.store.cfgGet("mcp.port"))
 	if port <= 0 || port > 65535 {
 		port = mcpDefaultPort
@@ -168,8 +192,20 @@ func (a *Backend) mcpPublicLocked(cfg M, enabled bool) M {
 	a.mcpMu.Unlock()
 	return M{
 		"enabled": enabled, "running": running, "port": float64(port),
-		"url": fmt.Sprintf("http://127.0.0.1:%d/mcp", port), "token": str(m["token"]),
+		"url": fmt.Sprintf("http://127.0.0.1:%d/mcp", port), "token": str(a.store.secrets["mcp.token"]),
 	}
+}
+
+func isAllowedMCPOrigin(origin string) bool {
+	if strings.TrimSpace(origin) == "" {
+		return true
+	}
+	u, err := url.Parse(origin)
+	if err != nil {
+		return false
+	}
+	host := strings.ToLower(u.Hostname())
+	return host == "localhost" || host == "127.0.0.1" || host == "::1"
 }
 
 func (srv *mcpServer) handle(w http.ResponseWriter, r *http.Request) {
@@ -178,6 +214,11 @@ func (srv *mcpServer) handle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	if !isAllowedMCPOrigin(r.Header.Get("Origin")) {
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = w.Write([]byte(`{"jsonrpc":"2.0","error":{"code":-32003,"message":"forbidden：拒绝非本机 Origin"}}`))
+		return
+	}
 	if r.Method != http.MethodPost {
 		w.Header().Set("Allow", "POST")
 		w.WriteHeader(http.StatusMethodNotAllowed)

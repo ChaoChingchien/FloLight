@@ -60,10 +60,9 @@ func dpapiUnprotect(enc []byte) ([]byte, error) {
 	}
 	in := dataBlob{cbData: uint32(len(enc)), pbData: &enc[0]}
 	var out dataBlob
-	var descPtr uintptr
 	ok, _, err := procCryptUnprotectData.Call(
 		uintptr(unsafe.Pointer(&in)),
-		uintptr(unsafe.Pointer(&descPtr)),
+		0,
 		0, 0, 0,
 		cryptProtectUIForbidden,
 		uintptr(unsafe.Pointer(&out)),

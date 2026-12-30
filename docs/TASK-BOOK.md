@@ -366,3 +366,20 @@ python -B "$SKILL/check_run_manifest.py"       .workbuddy/audit/run-manifest.jso
 3. **MCP 外部客户端实测**：已通过 HTTP 集成测试覆盖全部协议与工具调用；尚未用某个具体第三方 MCP 桌面客户端连入验证。客户端需支持 Streamable HTTP 的 JSON 响应模式。
 4. **其它发行包**：本轮按要求以 `npm run lite` 构建轻量版；Electron NSIS 安装包与安卓 APK 未因本次轻量版改动重出。
 
+---
+
+## 十一、第三轮评审补丁复核（2026-12-31，`flolight-lite-r2-fixes.patch`）
+
+外部评审补丁（9 个文件，`git apply --check` 干净通过）已在本机应用，并针对补丁边界额外补强后全部验证通过。
+
+| 评审项 | 复核结果 |
+|---|---|
+| P0：`sync.go` / `team.go` 推送后用旧快照覆盖本地 | 已去掉 `Push` / `push` 完成后的 `replace*` 回写，慢上传期间新增的待办 / 派发不再被旧快照覆盖（`TestSyncPushDoesNotHoldStoreLock` 扩展断言通过） |
+| P0：`handleCollapse` 锁外读写 `cfg.window` map | 已改为锁外只读窗口坐标/尺寸、加锁写回并保存 `config.json` |
+| P0：`mcp.token` 迁入 DPAPI `secrets.json` 并清理 `config.json` 明文 | 已迁入 `secretKeys`；旧 `config.json` 明文 token 自动迁移并删除。补强：`defaultConfig` / `allowedConfigPrefixes` 移除 `mcp.token`（`config:set mcp.token` 直接拒绝），`secret:set("mcp.token", …)` 更新后自动重启 MCP 服务；`mcpPublicLocked` 从 `store.secrets` 供值，设置页 Token 卡片显示正常 |
+| P1：`secretsDecryptFailed` 保护 | 解密失败置标记、不覆盖原 `secrets.json`（`TestDPAPIDecryptFailureDoesNotOverwrite`）。补强：MCP 模块开启时 `ensureMcpToken(false)` 不再清除该标记或写坏文件（仅本次内存用临时 token），新增 `TestMCPStartDoesNotOverwriteCorruptedSecrets` |
+| P1：`CryptUnprotectData` 描述指针泄漏 | 已通过第 2 参传 `0`（不接收描述字符串）修复泄漏 |
+| P1：MCP HTTP 超时与非本机 `Origin` 403 | `ReadHeaderTimeout: 5s`、`WriteTimeout: 15s`；非本机 `Origin` 返回 `403`、本机或无 `Origin` 放行（测试通过） |
+| P1：托盘图标落盘与退出清理 | 图标改落数据目录并在内容变化时刷新；`removeIcon` 同时注销热键、销毁图标并投递 `wmAppQuit` 结束托盘消息循环；通知 `SetAppData` 复用同一路径 |
+
+验证：`cd lite && go test ./...`（含无缓存 `-count=1`）全部通过，`npm run lite` 重新构建 `dist/FloLight-Lite/FloLightLite.exe`。全程命令行执行，未操作用户桌面鼠标键盘。

@@ -97,6 +97,63 @@ func TestDPAPISecretsEncryptAndLegacyMigration(t *testing.T) {
 	}
 }
 
+func TestDPAPIDecryptFailureDoesNotOverwrite(t *testing.T) {
+	dir := t.TempDir()
+	bad := `{"format":"dpapi","v":1,"data":"not-valid-dpapi-blob!!!"}`
+	secretsPath := filepath.Join(dir, "secrets.json")
+	if err := os.WriteFile(secretsPath, []byte(bad), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s := NewStore(dir)
+	if !s.secretsDecryptFailed {
+		t.Fatal("expected secretsDecryptFailed=true for unreadable DPAPI file")
+	}
+	s.flush()
+	after, err := os.ReadFile(secretsPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(after) != bad {
+		t.Fatalf("corrupted/foreign DPAPI secrets.json was overwritten on flush: %s", after)
+	}
+}
+
+func TestMCPStartDoesNotOverwriteCorruptedSecrets(t *testing.T) {
+	if !dpapiAvailable() {
+		t.Skip("DPAPI not available")
+	}
+	dir := t.TempDir()
+	bad := `{"format":"dpapi","v":1,"data":"AAAA-not-valid-blob"}`
+	secretsPath := filepath.Join(dir, "secrets.json")
+	if err := os.WriteFile(secretsPath, []byte(bad), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	st := NewStore(dir)
+	if !st.secretsDecryptFailed {
+		t.Fatal("expected secretsDecryptFailed")
+	}
+	bk := &Backend{store: st, focus: M{"active": false}, syncStatus: "idle", teamStatus: "idle"}
+	b = bk
+	port := freeTCPPort(t)
+	callJSON(t, bk, "config:set", "mcp.port", float64(port))
+	t.Cleanup(func() { bk.stopMCP() })
+	callJSON(t, bk, "config:set", "modules.mcp", true)
+	after, err := os.ReadFile(secretsPath)
+	if err != nil || string(after) != bad {
+		t.Fatalf("corrupted secrets.json must be preserved even when mcp starts: %v %s", err, after)
+	}
+	// config.json 里也不应残留 mcp.token 字段
+	if cfgRaw, err := os.ReadFile(st.configFile); err == nil {
+		var cfg M
+		_ = json.Unmarshal(cfgRaw, &cfg)
+		if m, ok := cfg["mcp"].(M); ok {
+			if _, exists := m["token"]; exists {
+				t.Fatalf("mcp.token key must not exist in config.json: %s", cfgRaw)
+			}
+		}
+	}
+}
+
 func TestDailyBackupRollingSeven(t *testing.T) {
 	dir := t.TempDir()
 	s := NewStore(dir)
@@ -265,16 +322,20 @@ func TestSyncPushDoesNotHoldStoreLock(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("push did not start")
 	}
-	// PUT 阻塞期间，界面侧 state:get 必须立刻返回（store.mu 已释放）
-	readDone := make(chan struct{})
+	// PUT 阻塞期间，界面侧读写必须立刻返回（store.mu 已释放），且新写入不能被旧快照覆盖
+	writeDone := make(chan string, 1)
 	go func() {
-		bk.Call("state:get", "[]")
-		close(readDone)
+		_ = bk.Call("state:get", "[]")
+		writeDone <- bk.Call("task:add", `[{"title":"同步期间新增任务"}]`)
 	}()
 	select {
-	case <-readDone:
+	case out := <-writeDone:
+		var wm M
+		if err := json.Unmarshal([]byte(out), &wm); err != nil || !truthy(wm["ok"]) {
+			t.Fatalf("task:add during sync failed: %s", out)
+		}
 	case <-time.After(1 * time.Second):
-		t.Fatal("state:get blocked while sync push was in flight (store.mu still held)")
+		t.Fatal("state:get/task:add blocked while sync push was in flight (store.mu still held)")
 	}
 	releaseOnce.Do(func() { close(release) })
 	select {
@@ -285,6 +346,16 @@ func TestSyncPushDoesNotHoldStoreLock(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("sync:now did not finish")
+	}
+	state := callJSON(t, bk, "state:get")["state"].(M)
+	foundNew := false
+	for _, tsk := range toMList(state["tasks"]) {
+		if str(tsk["title"]) == "同步期间新增任务" {
+			foundNew = true
+		}
+	}
+	if !foundNew {
+		t.Fatal("task added during sync push was overwritten by stale snapshot")
 	}
 }
 
@@ -464,6 +535,24 @@ func TestMCPModuleLifecycleAndTools(t *testing.T) {
 		_ = json.Unmarshal(raw, &m)
 		return resp, m
 	}
+
+	// MCP Token 不应明文出现在 config.json 中
+	if cfgRaw, err := os.ReadFile(bk.store.configFile); err == nil && strings.Contains(string(cfgRaw), token) {
+		t.Fatalf("mcp token leaked into config.json: %s", cfgRaw)
+	}
+	// config:set 不能直接明文写 mcp.token（已禁止走配置文件通道）
+	if res := callJSON(t, bk, "config:set", "mcp.token", "should-be-rejected"); truthy(res["ok"]) {
+		t.Fatalf("config:set mcp.token should be rejected now: %v", res)
+	}
+	// 非本机 Origin 应返回 403
+	originReq, _ := http.NewRequest(http.MethodPost, url, strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"ping"}`))
+	originReq.Header.Set("Authorization", "Bearer "+token)
+	originReq.Header.Set("Origin", "https://evil.example")
+	originResp, err := client.Do(originReq)
+	if err != nil || originResp.StatusCode != http.StatusForbidden {
+		t.Fatalf("expected 403 for non-localhost Origin, status=%v err=%v", originResp, err)
+	}
+	originResp.Body.Close()
 
 	// 无 Token / 错 Token 都 401
 	resp, _ := rpc(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}`, false)

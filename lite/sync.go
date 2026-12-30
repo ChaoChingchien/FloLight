@@ -168,12 +168,6 @@ func (a *Backend) handleSyncNow() (string, error) {
 			return fail(err)
 		}
 		pushed = true
-		a.store.mu.Lock()
-		a.store.tasks = toMList(snap["tasks"])
-		a.store.notes = toMList(snap["notes"])
-		a.store.projects = toMList(snap["projects"])
-		a.store.saveDataLocked()
-		a.store.mu.Unlock()
 	}
 
 	a.mu.Lock()

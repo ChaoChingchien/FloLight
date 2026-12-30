@@ -280,7 +280,7 @@ func defaultConfig() M {
 			"model": "gpt-4o-mini", "transcribeModel": "whisper-1",
 		},
 		"team": M{"enabled": false, "myName": "", "path": "", "intervalMin": 5.0},
-		"mcp":  M{"port": 38471.0, "token": ""},
+		"mcp":  M{"port": 38471.0},
 		"modules": mods,
 		"sync": M{
 			"provider": "off", "intervalMin": 5.0,
@@ -322,7 +322,7 @@ var allowedConfigPrefixes = []string{
 	"widget", "filter", "dida.region", "dida.clientId", "dida.redirectUri", "dida.autoRefreshMin",
 	"dida.authMode", "ai.provider", "ai.baseUrl", "ai.model", "ai.transcribeModel",
 	"team.enabled", "team.myName", "team.path", "team.intervalMin", "modules",
-	"mcp.port", "mcp.token",
+	"mcp.port",
 	"sync.provider", "sync.intervalMin", "sync.folder", "sync.webdav", "sync.s3", "sync.gdrive",
 }
 
@@ -338,7 +338,7 @@ func allowedConfigPath(p string) bool {
 var secretKeys = []string{
 	"dida.clientSecret", "dida.accessToken", "dida.refreshToken", "sync.webdav.password",
 	"sync.s3.accessKeyId", "sync.s3.secretKey", "sync.gdrive.clientSecret", "sync.gdrive.accessToken",
-	"sync.gdrive.refreshToken", "ai.apiKey",
+	"sync.gdrive.refreshToken", "ai.apiKey", "mcp.token",
 }
 
 func defaultData() ([]M, []M, []M, []M, M, M, M) {
@@ -361,8 +361,9 @@ type Store struct {
 	team        M
 	dida        M
 	meta        M
-	secrets     M
-	secure      bool
+	secrets              M
+	secure               bool
+	secretsDecryptFailed bool
 }
 
 func NewStore(dir string) *Store {
@@ -470,18 +471,26 @@ func (s *Store) load() {
 	}
 	s.secrets = M{}
 	s.secure = dpapiAvailable()
+	s.secretsDecryptFailed = false
 	legacyPlain := false
 	if raw, err := os.ReadFile(s.secretsFile); err == nil {
 		var loaded M
 		if json.Unmarshal(raw, &loaded) == nil {
 			if str(loaded["format"]) == "dpapi" {
+				decrypted := false
 				if data, derr := base64.StdEncoding.DecodeString(str(loaded["data"])); derr == nil {
 					if plain, uerr := dpapiUnprotect(data); uerr == nil {
 						var dec M
 						if json.Unmarshal(plain, &dec) == nil {
 							s.secrets = dec
+							decrypted = true
 						}
 					}
+				}
+				if !decrypted {
+					// 解密失败时保留原 secrets.json，避免退出 flush() 用空 map 覆盖破坏原文件。
+					s.secretsDecryptFailed = true
+					s.secure = false
 				}
 			} else if len(loaded) > 0 {
 				// 旧版明文 secrets.json：直接读取；下一次保存时自动迁移为 DPAPI 加密格式。
@@ -490,7 +499,23 @@ func (s *Store) load() {
 			}
 		}
 	}
-	if legacyPlain && dpapiAvailable() {
+	// 将旧版 config.json 中明文保存的 mcp.token 自动迁入 secrets.json 并删除原明文字段。
+	if m, ok := s.cfg["mcp"].(M); ok && m != nil {
+		if _, exists := m["token"]; exists {
+			if !s.secretsDecryptFailed {
+				if oldTok := strings.TrimSpace(str(m["token"])); oldTok != "" {
+					if str(s.secrets["mcp.token"]) == "" {
+						s.secrets["mcp.token"] = oldTok
+						legacyPlain = true
+					}
+				}
+			}
+			// 旧明文 token 不留在 config.json（即使解密失败也先从配置里剔除，避免下次明文写入）。
+			delete(m, "token")
+			s.saveConfigLocked()
+		}
+	}
+	if legacyPlain && dpapiAvailable() && !s.secretsDecryptFailed {
 		s.saveSecretsLocked()
 	}
 }
@@ -564,6 +589,9 @@ func pruneDataBackups(dir string, keep int) {
 }
 
 func (s *Store) saveSecretsLocked() {
+	if s.secretsDecryptFailed {
+		return
+	}
 	plain, _ := json.Marshal(s.secrets)
 	if dpapiAvailable() {
 		if enc, err := dpapiProtect(plain); err == nil {
@@ -611,6 +639,8 @@ func (s *Store) setSecret(k, v string) error {
 		if len(v) > 4096 {
 			v = v[:4096]
 		}
+		// 用户主动重新写入密钥后允许恢复持久化保存。
+		s.secretsDecryptFailed = false
 		s.secrets[k] = v
 	}
 	s.saveSecretsLocked()

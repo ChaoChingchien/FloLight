@@ -455,7 +455,6 @@ func (a *Backend) handleTeamSync() (string, error) {
 			if err := p.push(snap); err != nil {
 				return fail(err)
 			}
-			a.replaceDispatches(toMList(snap["dispatches"]))
 			pushed = true
 		}
 	} else if len(local) > 0 {
@@ -463,7 +462,6 @@ func (a *Backend) handleTeamSync() (string, error) {
 		if err := p.push(snap); err != nil {
 			return fail(err)
 		}
-		a.replaceDispatches(toMList(snap["dispatches"]))
 		pushed = true
 	}
 	a.mu.Lock()
