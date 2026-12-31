@@ -96,8 +96,10 @@ func applyTransparentWindowFrame() {
 	if newStyle != curStyle {
 		procSetWindowLongPtrFrame.Call(hwnd, uintptr(styleIdx), newStyle)
 	}
-	// 整个窗口区域延展为玻璃客户区（margins = -1），配合 WebView2 alpha=0 与 NULL_BRUSH 不铺任何系统底色
-	margins := [4]int32{-1, -1, -1, -1}
+	// 玻璃延展边距必须显式设为 {0,0,0,0}（不往客户区铺玻璃底）：
+	// 实测 Windows 11 下传 {-1,-1,-1,-1} 会在 WebView2 alpha=0 的透明像素下垫一层纯白玻璃底（圆角外露出白方块）；
+	// 设回 {0,0,0,0} 才能透出后面的桌面像素。类背景刷保持 NULL_BRUSH、DWMSBT_NONE。
+	margins := [4]int32{0, 0, 0, 0}
 	procDwmExtendFrame.Call(hwnd, uintptr(unsafe.Pointer(&margins[0])))
 	// SWP_FRAMECHANGED 触发非客户区重算（不改位置尺寸 Z 序、不抢焦点）
 	const swpNoMoveNoSizeNoZNoAct = 0x0001 | 0x0002 | 0x0004 | 0x0010 | 0x0020

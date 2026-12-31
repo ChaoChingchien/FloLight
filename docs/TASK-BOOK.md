@@ -415,3 +415,10 @@ python -B "$SKILL/check_run_manifest.py"       .workbuddy/audit/run-manifest.jso
 - `cd lite && go test -count=1 ./...` 全部通过；`npm test` **118/118** 通过。
 - `npm run lite` 构建通过：`dist/FloLight-Lite/FloLightLite.exe`（约 13.3 MB），且二进制字符串扫描确认不含 `qa:report` / `FloLightQADesk` 等测试代码；同步刷新 `dist/FloLight-Lite-1.0.0-win32-x64.zip`（约 5.2 MB）。
 - 用户旧进程未擅自关闭；新版本在 `dist` 就绪，退出旧实例后打开即为新版。
+
+### 10.8 第六轮边框根因闭环：旧进程未退出 + `DwmExtendFrameIntoClientArea(-1)` 白底（2026-12-31 18:50）
+
+- **第一层原因（用户看到的一直是旧版）**：只读进程检查证实用户桌面上的浮光 PID 18260 是 02:52:38 启动的旧进程（映像路径 `FloLightLite.running-30176.exe`，`DWM SYSTEMBACKDROP_TYPE=0` 即 `DWMSBT_AUTO` 铺 Mica 方底），03:30 修复包从未被启动。已通过备份 `config.json`（`%APPDATA%\\FloLight\\backups\\pre-restart-20261231-183558`）后停旧进程、删除残留 `.running-*.exe`、启动新 EXE 完成切换；同时加入单实例锁（二次启动实测 exit 0 只留 1 个进程）与设置页左下角构建时间戳。
+- **第二层原因（真正渲染根因）**：用户换新版后仍见圆角外白方块（截图 `Clipboard_Screenshot.png`），只读屏幕抓像素测得窗口 10px 透明边距处 RGB 为 `(255,255,255)`。对运行中窗口在线做 7 组 DWM 参数 A/B 对比实验，确认 **`DwmExtendFrameIntoClientArea(MARGINS{-1,-1,-1,-1})` 会在 WebView2 alpha=0 像素下垫一层纯玻璃白底**；改为 **`MARGINS{0,0,0,0}`**（并保留去 `WS_CAPTION`、`DWMSBT_NONE`、`NULL_BRUSH`）后，边距像素立刻变为后方桌面颜色。
+- **真实桌面合成像素终验（非 PrintWindow）**：新实例在真实桌面运行后，BitBlt 抓屏对比窗外与窗口内透明边距：左边缘窗外 `(43,30,30)` vs 边距 `(50,37,37)/(49,37,36)`，上边缘窗外 `(247,247,247)` vs 边距 `(247,247,247)`——完全一致，`REAL DESKTOP TRANSPARENT PROOF PASS = true`。证据截图 `.workbuddy/audit/ui-fix-r5/evidence/live-transparent-proof.png`。
+- **回归验证**：独立桌面 `npm run qa:lite` 全过（含 `noCaptionStyle=true`）、`go test -count=1 ./...` 通过、`npm test` 118/118 通过、`npm run lite` 出包通过。
