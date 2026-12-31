@@ -84,7 +84,33 @@
 - **同步**：本地文件夹、群晖 WebDAV / NAS、S3 兼容存储（自实现 SigV4），手动同步 + 编辑后防抖自动同步 + 定时同步。同步上传 `p.Push(snap)` **在释放 `store.mu` 之后**执行，网络慢时不会卡住界面读写（有专门回归测试模拟阻塞 PUT）。
 - **滴答清单**：网页版 API 口令直接登录、OAuth、拉取清单与任务、勾选回写、工作筛选（实时预览）。
 - **AI 助手**：OpenAI 兼容对话、简报 / 周结、任务拆解、笔记整理、模型列表拉取、Magpie 探测、录音转写与会议纪要（行动项含负责人）。
-- **团队协作**：复用文件夹 / WebDAV / S3 的 `floatdo-team.json`，派发、回执、撤回、墓碑清理；团队快照同样带 `schemaVersion` 并保留未知字段。
+- **团队协作**：共享文件 `floatdo-team.json`（`app: "floatdo-team"`、`schemaVersion: 2`，保留未知字段、墓碑 60 天清理），支持派发、完成回执、发布人编辑/撤回、成员视图与浮窗一级「团队」标签（详见下节）。
+
+### 7. 团队协作（独立存储 + 浮窗一级视图）
+
+- **一级入口**：展开浮窗后顶部切换条有「团队」标签（`data-mode="team"`，角标 `#teamBadge` 显示派给我的 `open` 数）。模块 `team` 是基础模块（`modules.team` 默认 `true`），但业务开关 `team.enabled` **默认 `false`**——模块开关和团队同步开关是两回事，升级后不会擅自替用户开启团队同步。`modules.team=false` 时：隐藏设置页「团队协作」导航与浮窗「团队」按钮、若当前停在团队视图自动退回待办视图、后台团队轮询停止、团队写 IPC 返回「模块未启用」（已存数据保留）。
+- **浮窗「团队」页内功能**：
+  - 状态条：未开启 / 同步中 / 正常（上次同步时间）/ 同步失败原因，带「立即同步」和跳设置按钮。
+  - 未开启时内联三步引导：填名字 → 选存储方式（跟随多端同步 / 共享文件夹）→ 填路径（`api.chooseFolder` 浏览）→ 一键开启并立即同步。
+  - 已开启时显示快速派发框（负责人带 `datalist` 成员候选、截止日期、优先级、标题回车提交、备注），下方四个子页签：`派给我` / `我派出的` / `全部` / `成员`（成员卡片含 open/done 统计与「查看任务」「派给他」）；卡片支持勾选完成回执、发布人行内编辑与撤回。
+  - 输入保护：草稿存 `ui.teamDraft / ui.teamSetup / ui.teamEditDraft`，`oninput` 不触发重绘；后台同步广播重绘前记录 `data-tkey` 焦点与 selection、scrollTop，重绘后恢复，不会把正在输入的内容冲掉。
+- **独立团队存储配置项**（`team.provider` 默认 `inherit`）：
+  | 配置项 | 含义 / 默认值 |
+  |---|---|
+  | `team.provider` | `inherit`（跟随 `sync.provider`）/ `folder` / `webdav` / `s3`（独立 WebDAV / S3 设置页在轻量版开放） |
+  | `team.myName` | 我的名字（去首尾空白、最多 40 字），同事派发时的 `assignee` / `from` 与之比对 |
+  | `team.path` | `folder` 且 `provider=folder`：共享目录（留空且 `inherit` 时复用 `sync.folder.dir`）；`webdav`：远程 JSON 路径（默认 `/floatdo/floatdo-team.json`）；`s3`：key 前缀（默认 `team/`） |
+  | `team.intervalMin` | 团队轮询间隔（分钟），夹取 `1..240`，默认 `5`；`shouldTeamSync` 按 `teamLastAttemptAt` 判断到期，不再固定每 60 秒全量同步 |
+  | `team.webdav.url` / `.username` / `.allowSelfSigned` | 独立 WebDAV 连接参数（非敏感项在 `config.json`） |
+  | `team.s3.endpoint` / `.region` / `.bucket` / `.forcePathStyle` | 独立 S3 连接参数（`region` 默认 `auto`，`forcePathStyle` 默认 `true`） |
+- **团队密钥只存 DPAPI**：`team.webdav.password`、`team.s3.accessKeyId`、`team.s3.secretKey` 均在 `secretKeys` 白名单，只能通过 `secret:set` 或 `team:save` 的 `secrets` 子对象写入 `secrets.json`（DPAPI 加密）。`state.go` 的 `setConfigPath` 显式拒绝 `team.*` 下叶子名为 `password / secretKey / accessKeyId / token` 的写入，防止明文进 `config.json`。状态快照只回传 `hasPassword / hasAccessKeyId / hasSecretKey` 布尔标志。
+- **WebDAV 目录自动创建**：`teamProvider.test()` 与 `push()` 会先对远程路径的各级父目录发 `MKCOL`（忽略已存在错误）再 PUT，首次连接尚未建目录时不会再因 409 失败。
+- **并发安全**：`makeTeamProvider()` 在锁内复制配置与密码后释放 `store.mu`，网络 `pull/push/test` 均在锁外执行；`handleTeamSync` 用加锁的 `snapshotLocalDispatches()` 取本地副本，pull 返回后先合并远端快照，再与当前最新本地状态二次合并（`mergeByKey`），本地未出现在远端的记录也会补推（`needPushFromLocalNotOnRemote`）。后台轮询只读 `teamLastAttemptAt`，失败也按同一间隔退避重试。
+- **通知去重基线**：`teamBaselineDone` 标记进程内首次成功同步只建基线、不对启动前已有任务弹通知；基线之后 `teamNewNotifications(before, after, myName)` 计算两类增量：新派给我（新增 `open` 或由非 `open` 变 `open` 且 `assignee == myName`）→ `a.notify("浮光团队 · 新任务（来自 X）", title)`；我派出的由 `open` 变 `done`（`from == myName`）→ `a.notify("浮光团队 · 完成回执（Y）", title)`。单批最多发 3 条逐条系统通知，并广播 toast。手动保存团队配置会重置 `teamLastAttemptAt=0` 使下次立即同步。
+- **权限门控**：
+  - `dispatch:update` / `dispatch:delete`：要求模块开启，且 `from` 非空时必须等于当前 `myName`（否则报「只有发布人（X）…」）。
+  - `dispatch:complete` 与 `task:toggle` 的 `team:<id>` 分支 → `setDispatchStatus`：要求模块开启；`myName` 非空时当前用户必须是 `assignee` 或 `from`，否则报「请由本人完成回执」。
+- **Electron 完整版兼容**：`src/main/store.js` / `main.js` 支持 `team.provider` 为 `inherit` 或独立 `folder`（独立文件夹时无需个人同步开启），设置页隐藏独立 WebDAV/S3 选项；完整浮窗团队页与完整独立存储以 Lite 主力版为准。
 
 ## 本地 MCP 服务（可选模块 `mcp`，默认关闭）
 
@@ -187,5 +213,6 @@ npm test
   2. 10 次真实收起/展开按钮与胶囊主体点击循环（200% DPI 下窗口物理尺寸精确为 `448×136` 与展开 `728×1200`，零漂移），且胶囊与卡片可见左上角屏幕坐标偏移为 `0`；
   3. `resizeEdge` 残留清理、胶囊拖拽后合成 `click` 不误展开；右下角手柄 9 点命中测试与 `WailsInvoke('resize:se-resize')` 通道断言（即使预置残留 `s-resize` 也不会误触发）；
   4. 非 IPC 窗口移动/缩放后 `config.json` 持久化，设置页居中（中心误差 0）与返回后位置尺寸精确恢复；
-  5. 胶囊非客户区外框厚度为 0、`DWMSBT_NONE` 生效；以及**冷启动即为收起态且 `alwaysOnTop=false`** 时窗口精确落在 `224×68` DIP 且无 `WS_EX_TOPMOST`。
-- 默认证据输出目录 `.workbuddy/audit/ui-fix-r5/evidence`，也可运行 `node scripts/qa-lite.js <输出目录>` 自定义目录。
+  5. 胶囊非客户区外框厚度为 0、`DWMSBT_NONE` 生效；以及**冷启动即为收起态且 `alwaysOnTop=false`** 时窗口精确落在 `224×68` DIP 且无 `WS_EX_TOPMOST`；
+  6. **团队协作浮窗全流程**（`teamViewOk` 汇总，明细写入 `team-check.json`，共享目录用 `qa:tempdir` 建在临时目录，绝不碰用户数据）：浮窗内联三步引导保存并开启 → 出现快速派发框 → 派发任务（含备注）→ 共享目录 `floatdo-team.json` 写入 → 切到「我派出的」可见 → 通过测试钩子 `qa:seedincoming` 模拟同事派入 → 同步后「派给我」出现且角标正确 → 勾选完成回执同步回共享文件 → 关闭 `modules.team` 后浮窗「团队」按钮消失且接口拒绝、重新开启后恢复。注意 `qa:tempdir / qa:readteam / qa:seedincoming` 仅在 `-tags liteqa` 下编译，正式包不含。
+- 默认证据输出目录 `.workbuddy/audit/ui-fix-r5/evidence`，也可运行 `node scripts/qa-lite.js <输出目录>` 自定义目录。`runner.go` 的 `allPassed` 会把 `teamViewOk` 与 `gripNativeResizeOk`、`pillTopLeftAligned` 等全部验收键一起纳入与运算。

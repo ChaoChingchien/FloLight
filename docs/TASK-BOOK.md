@@ -438,3 +438,33 @@ python -B "$SKILL/check_run_manifest.py"       .workbuddy/audit/run-manifest.jso
 | 缩小之后左上角的边缘移动了 | 展开卡片 `.card` 为 `inset:10px`，收起胶囊 `.pill` 为 `inset:5px`；HWND 左上角没变，但可见圆角边缘从「内缩 10px」变成「内缩 5px」，每次收起/展开可见左上角向左上跳 5 CSS px（200% DPI 下 10 物理像素） | `.pill` 统一改为 `inset:10px`；胶囊窗口尺寸改为 `224×68` DIP（可见胶囊 `204×48` DIP，Electron `COLLAPSED_WIDTH/HEIGHT` 同步为 224/68） | 独立桌面 E2E 实测 `pillVisualTopLeftDelta = {dxPx: 0, dyPx: 0}`，`pillTopLeftAligned=true`；新增 Go 单测 `TestPillCardInsetAlignedAndConstantsSync` 锁定两端常量与 inset 一致 |
 
 **验证与部署**：`cd lite && go test -count=1 ./...` 通过、`npm test` 118/118 通过、独立桌面 `npm run qa:lite` 全部通过（含新增 `gripNativeResizeOk`、`pillTopLeftAligned`）；`npm run lite` 出包并同步刷新 `dist/FloLight-Lite-1.0.0-win32-x64.zip`。备份配置到 `backups/pre-grip-fix-20261231-190347` 后替换桌面实例，新实例 PID 58280 运行正常。
+
+### 10.11 团队协作主力化补齐：独立存储、浮窗一级视图、回执通知与并发权限安全（2026-12-31）
+
+- **用户诉求**：“还需要团队功能。”排查确认原代码虽有基础 `team.go` 与设置页表单，但存在 7 个实际阻碍：
+  1. 浮窗顶部切换条没有「团队」一级入口，日常派发/查看必须进设置页；
+  2. 团队存储完全绑定个人 `sync.provider`（用户当前个人同步为 `off`，独立团队共享文件夹不可用）；
+  3. `backgroundLoop` 每 60 秒无条件触发团队全量同步，无视 `team.intervalMin`；
+  4. 收到同事新派发、或同事完成我派出的任务时没有系统通知；
+  5. WebDAV `test()` 未先 `MKCOL` 父目录，首次测试报 409；`push` 目录层级也不完整；
+  6. `handleTeamSync` 无锁读取本地派发列表，且 pull 网络往返期间用旧本地快照 `replaceDispatches` 覆盖写回，会丢掉网络期间本地新增的派发；
+  7. `dispatch:update/delete/complete` 缺模块开关与发布人/负责人权限校验，设置页发布派发缺备注输入框。
+
+**逐项落地与验收依据**：
+
+| 改进项 | 实现要点 | 验收证据 |
+|---|---|---|
+| 浮窗一级「团队」视图 | `widget/index.html` 新增 `data-mode="team"` 按钮与 `#teamBadge`；`widget.js` 实现内联三步引导、快速派发框（负责人候选/截止/优先级/备注）、`toMe/byMe/all/members` 四子页签、成员卡片、完成勾选、发布人行内编辑与撤回；`data-tkey` 草稿 + 焦点/选区/滚动位置恢复，防后台广播清输入 | 独立桌面 E2E `team-check.json` 15 项子指标全 `true`，`runner.go` `teamViewOk: true` 且纳入 `allPassed` |
+| 团队独立存储 | `team.provider` 支持 `inherit / folder / webdav / s3`（`team.webdav.*`、`team.s3.*`），个人 `sync.provider=off` 时独立 `folder` 可用；密码/AK/SK 存 DPAPI `secrets.json` 的 `team.webdav.password / team.s3.accessKeyId / team.s3.secretKey`，`config:set` 显式拒绝 `team.*` 下密钥叶子名 | `TestTeamIndependentFolderProviderWithoutPersonalSync`、`TestTeamConcurrentLocalDispatchSurvivesNetworkPull`（验证密码不落 `config.json`） |
+| 设置页团队表单升级 | 新增存储方式下拉（Electron 隐藏独立 webdav/s3）、独立 WebDAV/S3 字段组、路径浏览按钮与按存储类型的路径提示、1 分钟间隔档、发布派发备注 `#dpNotes` | `npm test` 118/118 通过；设置页资源随 `npm run lite` 嵌入 |
+| 回执与新任务通知 | `teamBaselineDone` 首次成功同步只建基线不刷屏；此后新派给我 / 我派出的被完成分别发「浮光团队 · 新任务（来自 X）」「浮光团队 · 完成回执（Y）」系统通知与 toast，单批系统通知上限 3 条 | `TestTeamTwoColleaguesExchangeReceiptAndNotifications`（基线不通知旧任务、王主任派任务通知小李、小李 `task:toggle` 完成回执通知王主任）、`TestShouldTeamSyncAndTeamNotificationsPure` |
+| 按间隔轮询与 WebDAV MKCOL | `shouldTeamSync` 按 `teamLastAttemptAt` + `team.intervalMin`（1..240，默认 5）判断，失败同间隔退避；`test()` 与 `push()` 逐级 `MKCOL` 父目录 | `TestShouldTeamSyncAndTeamNotificationsPure`、`TestTeamConcurrentLocalDispatchSurvivesNetworkPull`（断言 WebDAV 请求含 `/dept`、`/dept/team` MKCOL） |
+| 同步并发安全 | 配置在锁内克隆、网络请求在锁外；本地快照经 `snapshotLocalDispatches()` 加锁拷贝；pull 后与最新本地二次 `mergeByKey` 并补推远端缺失项 | `TestTeamConcurrentLocalDispatchSurvivesNetworkPull`（httptest 阻塞 GET 期间本地新增派发 B，最终本地与最后 PUT 快照均同时含 A、B） |
+| 权限与模块门控 | `dispatch:update/delete` 校验 `requireModule("team")` 与 `from == myName`；`setDispatchStatus` 校验模块开启且（已设 `myName` 时）为 `assignee` 或 `from`；关模块后写接口拒绝、界面入口隐藏且数据保留 | `TestTeamTwoColleaguesExchangeReceiptAndNotifications` 权限段全通过；E2E `teamBtnHiddenOff` / `teamBtnBackOn` 为 `true` |
+
+**最终质量门与部署**：
+- `cd lite && go test -count=1 ./...` 全部通过（新增 `lite/team_v2_test.go` 4 个测试函数）。
+- `npm test` **118/118** 通过。
+- `npm run qa:lite`（Win32 `CreateDesktopW` 独立桌面，不 `SwitchDesktop`、零 `SendInput`/键鼠注入）全部通过：`allPassed: true`，`teamViewOk: true`（`team-check.json` 15/15 子项全 true），证据在 `.workbuddy/audit/ui-fix-r5/evidence/`。
+- `npm run lite` 正式构建通过：`dist/FloLight-Lite/FloLightLite.exe`（14,016,000 字节，约 13.4 MB），同步刷新 `dist/FloLight-Lite-1.0.0-win32-x64.zip`（5,394,137 字节）。
+- 替换桌面运行实例前先备份 `%APPDATA%\FloLight\config.json` 到 `backups\pre-team-v2-20261231-191648`，只停止旧实例 PID 58280 并把残留 `FloLightLite.running-61336.exe` 移入同一备份目录后启动新版。新实例 PID **54508**（映像 `dist\FloLight-Lite\FloLightLite.exe`，单进程，目录无 `.running-*` 残留），构建时间戳 **`20261231.1913`**。只读 Win32 复核：`WS_CAPTION=0`、`WS_THICKFRAME=1`、`WS_EX_TOPMOST` 与用户 `alwaysOnTop=true` 一致、`DWMSBT_NONE(1)`、`DWMWCP_DONOTROUND(1)`、扩展帧矩形与窗口矩形完全重合（非客户区外框厚度 0）、收起态 `448×136` 物理像素（200% DPI 下 `224×68` DIP）。正式 EXE 字符串扫描不含 `qa:seedincoming / qa:tempdir / qa:readteam / FloLightQADesk`，zip 内 EXE 与磁盘 SHA256 一致（`d41ac532…`）。**未改动用户的 `team.enabled=false`、`myName=""`、`sync.provider="off"`**，由用户在浮窗「团队」标签里自行填写名字和共享目录开启。

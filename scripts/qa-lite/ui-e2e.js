@@ -288,6 +288,94 @@
         data.sizeRestored && data.pxSizeMatchesDIP && data.edgeResizeRestored && data.hdDragAfterNavigation === 'drag';
       await report('phase2', data);
 
+      // 团队一级视图 E2E：真实点击切换 -> 内联开启独立共享文件夹 -> 发布派发 -> 模块关闭插拔 -> 同事派活 -> 勾选完成并写回执
+      let teamData = { ok: false };
+      try {
+        const tmpRes = await goCall('qa:tempdir', []);
+        const teamDir = tmpRes.dir;
+        const teamModeBtn = document.querySelector('.mode-btn[data-mode="team"]');
+        const btnInitiallyVisible = !!teamModeBtn && !teamModeBtn.hidden;
+        teamModeBtn.click();
+        await sleep(450);
+        const switchedToTeam = document.body.classList.contains('view-team') && !!document.getElementById('teamView');
+        const setupShown = !!document.getElementById('tmSetup');
+        const pathFooterHidden = getComputedStyle(document.querySelector('.ft')).display === 'none';
+
+        const nameInp = document.querySelector('[data-tkey="setup-name"]');
+        nameInp.value = 'QA测试员';
+        nameInp.dispatchEvent(new Event('input', { bubbles: true }));
+        const provSel = document.querySelector('[data-tkey="setup-provider"]');
+        provSel.value = 'folder';
+        provSel.dispatchEvent(new Event('change', { bubbles: true }));
+        await sleep(180);
+        const pathInp = document.querySelector('[data-tkey="setup-path"]');
+        pathInp.value = teamDir;
+        pathInp.dispatchEvent(new Event('input', { bubbles: true }));
+        document.getElementById('tmBtnSetupSave').click();
+        await sleep(1800);
+        const stAfterSetup = await getState();
+        const setupSaved = stAfterSetup.team.enabled === true && stAfterSetup.team.myName === 'QA测试员' && stAfterSetup.team.teamProvider === 'folder';
+        const composerShown = !!document.getElementById('tmComposer');
+
+        const asgInp = document.querySelector('[data-tkey="dp-assignee"]');
+        asgInp.value = 'QA同事A';
+        asgInp.dispatchEvent(new Event('input', { bubbles: true }));
+        const titleInp = document.querySelector('[data-tkey="dp-title"]');
+        titleInp.value = 'QA 独立桌面团队派发测试任务';
+        titleInp.dispatchEvent(new Event('input', { bubbles: true }));
+        const notesInp = document.querySelector('[data-tkey="dp-notes"]');
+        notesInp.value = 'E2E 备注字段';
+        notesInp.dispatchEvent(new Event('input', { bubbles: true }));
+        document.getElementById('tmBtnDispatch').click();
+        await sleep(1800);
+        const stAfterAdd = await getState();
+        const myDisp = (stAfterAdd.team.dispatches || []).find((d) => d.title === 'QA 独立桌面团队派发测试任务');
+        const byMeVisible = Array.from(document.querySelectorAll('.tm-card-title')).some((el) => el.textContent === 'QA 独立桌面团队派发测试任务');
+        const teamFileHasMine = await goCall('qa:readteam', [{ dir: teamDir }]).then((r) => {
+          const list = (r.snapshot && r.snapshot.dispatches) || [];
+          return list.some((d) => d.title === 'QA 独立桌面团队派发测试任务' && d.from === 'QA测试员');
+        });
+
+        // 模拟同事反向派活给我
+        await goCall('qa:seedincoming', [{ dir: teamDir, title: 'QA 同事派给我的任务', assignee: 'QA测试员', from: 'QA同事A' }]);
+        await window.floatdo.team.sync();
+        await sleep(700);
+        document.querySelector('[data-ttab="toMe"]').click();
+        await sleep(300);
+        const cards = Array.from(document.querySelectorAll('.tm-card'));
+        const incomingCard = cards.find((c) => {
+          const t = c.querySelector('.tm-card-title');
+          return t && t.textContent === 'QA 同事派给我的任务';
+        });
+        const incomingShown = !!incomingCard;
+        if (incomingCard) incomingCard.querySelector('.tm-check').click();
+        await sleep(1800);
+        const receiptSynced = await goCall('qa:readteam', [{ dir: teamDir }]).then((r) => {
+          const list = (r.snapshot && r.snapshot.dispatches) || [];
+          return list.some((d) => d.title === 'QA 同事派给我的任务' && d.status === 'done' && d.doneAt);
+        });
+
+        // 模块插拔：关掉 team 模块，团队按钮隐藏且自动退回待办视图
+        await window.floatdo.configSet('modules.team', false);
+        await sleep(350);
+        const teamBtnHiddenOff = teamModeBtn.hidden === true && !document.body.classList.contains('view-team');
+        await window.floatdo.configSet('modules.team', true);
+        await sleep(300);
+        const teamBtnBackOn = teamModeBtn.hidden === false;
+
+        teamData = {
+          ok: btnInitiallyVisible && switchedToTeam && setupShown && pathFooterHidden && setupSaved && composerShown &&
+            !!myDisp && myDisp.notes === 'E2E 备注字段' && byMeVisible && teamFileHasMine &&
+            incomingShown && receiptSynced && teamBtnHiddenOff && teamBtnBackOn,
+          btnInitiallyVisible, switchedToTeam, setupShown, pathFooterHidden, setupSaved, composerShown,
+          myDispCreated: !!myDisp, notesSaved: myDisp && myDisp.notes === 'E2E 备注字段', byMeVisible, teamFileHasMine,
+          incomingShown, receiptSynced, teamBtnHiddenOff, teamBtnBackOn,
+        };
+      } catch (teamErr) {
+        teamData = { ok: false, error: String((teamErr && teamErr.stack) || teamErr) };
+      }
+      await report('team-check', teamData);
+
       // 收起胶囊供独立桌面截图与透明像素采样
       document.getElementById('btnCollapse').click();
       await sleep(700);

@@ -83,6 +83,60 @@ func init() {
 			}
 			return okJSON("info", info), true
 
+		case "qa:tempdir":
+			dir, err := os.MkdirTemp("", "floatdo-qa-team-")
+			if err != nil {
+				return errJSON(err.Error()), true
+			}
+			return okJSON("dir", dir), true
+
+		case "qa:readteam":
+			var b struct {
+				Dir string `json:"dir"`
+			}
+			if len(args) < 1 || json.Unmarshal(args[0], &b) != nil || b.Dir == "" {
+				return errJSON("bad dir"), true
+			}
+			raw, err := os.ReadFile(filepath.Join(b.Dir, teamFileName))
+			if err != nil {
+				return okJSON("snapshot", M{"dispatches": []any{}}, "missing", true), true
+			}
+			var snap M
+			if json.Unmarshal(raw, &snap) != nil {
+				return errJSON("bad team json"), true
+			}
+			return okJSON("snapshot", snap), true
+
+		case "qa:seedincoming":
+			var b struct {
+				Dir      string `json:"dir"`
+				Title    string `json:"title"`
+				Assignee string `json:"assignee"`
+				From     string `json:"from"`
+			}
+			if len(args) < 1 || json.Unmarshal(args[0], &b) != nil || b.Dir == "" {
+				return errJSON("bad seed"), true
+			}
+			full := filepath.Join(b.Dir, teamFileName)
+			snap := M{"app": "floatdo-team", "version": 1.0, "schemaVersion": 2.0, "dispatches": []any{}}
+			if raw, err := os.ReadFile(full); err == nil {
+				_ = json.Unmarshal(raw, &snap)
+			}
+			now := float64(nowMs())
+			item := M{
+				"id": newID(), "title": b.Title, "notes": "同事远程派来", "assignee": b.Assignee, "from": b.From,
+				"due": nil, "priority": 2.0, "status": "open", "createdAt": now, "updatedAt": now, "doneAt": nil, "deleted": false,
+			}
+			list, _ := snap["dispatches"].([]any)
+			snap["dispatches"] = append(list, item)
+			snap["updatedAt"] = now
+			body, _ := json.Marshal(snap)
+			_ = os.MkdirAll(b.Dir, 0o755)
+			if err := os.WriteFile(full, body, 0o600); err != nil {
+				return errJSON(err.Error()), true
+			}
+			return okJSON("id", item["id"]), true
+
 		case "qa:setwin":
 			hwnd := findMainWindowHWND()
 			if hwnd == 0 || len(args) < 1 {

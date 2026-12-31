@@ -6,7 +6,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"time"
 )
 
 const teamFileName = "floatdo-team.json"
@@ -26,33 +25,48 @@ func (a *Backend) makeTeamProvider() (teamProvider, error) {
 	a.store.mu.Lock()
 	defer a.store.mu.Unlock()
 	syncCfg, _ := a.store.cfg["sync"].(M)
-	providerName := str(syncCfg["provider"])
-	teamPath := strings.TrimSpace(str(a.store.cfg["team"].(M)["path"]))
+	teamCfg, _ := a.store.cfg["team"].(M)
+	tp := str(teamCfg["provider"])
+	providerName := tp
+	if providerName != "folder" && providerName != "webdav" && providerName != "s3" {
+		providerName = str(syncCfg["provider"])
+	}
+	teamPath := strings.TrimSpace(str(teamCfg["path"]))
 	switch providerName {
 	case "folder":
 		folder, _ := syncCfg["folder"].(M)
 		dir := teamPath
-		if dir == "" {
+		if dir == "" && tp != "folder" {
 			dir = str(folder["dir"])
 		}
 		if dir == "" {
-			return teamProvider{}, &appErr{"请先在「多端同步」里填写同步文件夹，或在团队协作里填写「团队文件夹」"}
+			return teamProvider{}, &appErr{"请填写团队共享文件夹路径（所有同事指向同一个共享目录，如群晖共享文件夹或 SMB 盘）"}
 		}
 		return teamProvider{kind: "folder", dir: dir, fileName: teamFileName}, nil
 	case "webdav":
-		wd, _ := syncCfg["webdav"].(M)
+		var wd M
+		var password string
+		if tp == "webdav" {
+			wd, _ = teamCfg["webdav"].(M)
+			password = str(a.store.secrets["team.webdav.password"])
+		} else {
+			wd, _ = syncCfg["webdav"].(M)
+			password = str(a.store.secrets["sync.webdav.password"])
+		}
 		if str(wd["url"]) == "" {
-			return teamProvider{}, &appErr{"请先在「多端同步」里配置 WebDAV 地址与账号，团队协作会复用它们"}
+			return teamProvider{}, &appErr{"请先填写团队 WebDAV 地址（或改用「跟随多端同步」复用已配置的 WebDAV）"}
 		}
 		settings := cloneM(wd)
-		settings["password"] = str(a.store.secrets["sync.webdav.password"])
+		settings["password"] = password
 		if teamPath == "" {
 			teamPath = "/floatdo/floatdo-team.json"
+		}
+		if !strings.HasPrefix(teamPath, "/") {
+			teamPath = "/" + teamPath
 		}
 		settings["remotePath"] = teamPath
 		return teamProvider{kind: "webdav", webdav: settings, fileName: teamFileName}, nil
 	case "s3":
-		s3cfg, _ := syncCfg["s3"].(M)
 		prefix := teamPath
 		if prefix == "" {
 			prefix = "team/"
@@ -61,15 +75,51 @@ func (a *Backend) makeTeamProvider() (teamProvider, error) {
 		if prefix != "" && !strings.HasSuffix(prefix, "/") {
 			prefix += "/"
 		}
+		var s3cfg M
+		var ak, sk string
+		if tp == "s3" {
+			s3cfg, _ = teamCfg["s3"].(M)
+			ak = str(a.store.secrets["team.s3.accessKeyId"])
+			sk = str(a.store.secrets["team.s3.secretKey"])
+		} else {
+			s3cfg, _ = syncCfg["s3"].(M)
+			ak = str(a.store.secrets["sync.s3.accessKeyId"])
+			sk = str(a.store.secrets["sync.s3.secretKey"])
+		}
 		settings := cloneM(s3cfg)
 		settings["prefix"] = prefix
-		settings["accessKeyId"] = str(a.store.secrets["sync.s3.accessKeyId"])
-		settings["secretKey"] = str(a.store.secrets["sync.s3.secretKey"])
+		settings["accessKeyId"] = ak
+		settings["secretKey"] = sk
 		return teamProvider{kind: "s3", s3: settings, fileName: teamFileName}, nil
 	case "gdrive":
-		return teamProvider{}, &appErr{"团队协作暂不支持 Google Drive 直连，请把「多端同步」改为 文件夹 / WebDAV / S3 兼容"}
+		return teamProvider{}, &appErr{"团队协作暂不支持 Google Drive 直连，请选择「共享文件夹」或 WebDAV / S3 兼容"}
 	}
-	return teamProvider{}, &appErr{"团队协作需要先在「多端同步」里选好同步方式（文件夹 / WebDAV / S3 兼容）"}
+	return teamProvider{}, &appErr{"请先在「团队协作」里选择团队存储方式（共享文件夹 / WebDAV / S3），或在「多端同步」里配置同步方式后选「跟随多端同步」"}
+}
+
+// effectiveTeamProviderLocked 返回当前团队实际使用的存储类型（store.mu 已持锁）。
+func (a *Backend) effectiveTeamProviderLocked() string {
+	teamCfg, _ := a.store.cfg["team"].(M)
+	tp := str(teamCfg["provider"])
+	if tp == "folder" || tp == "webdav" || tp == "s3" {
+		return tp
+	}
+	syncCfg, _ := a.store.cfg["sync"].(M)
+	return str(syncCfg["provider"])
+}
+
+// shouldTeamSync 纯函数：按 team.intervalMin 判断是否到达下一次团队轮询时间（含失败重试退避到同一间隔）。
+func shouldTeamSync(now, lastAttempt int64, intervalMin int) bool {
+	if intervalMin < 1 {
+		intervalMin = 5
+	}
+	if intervalMin > 240 {
+		intervalMin = 240
+	}
+	if lastAttempt <= 0 {
+		return true
+	}
+	return now-lastAttempt >= int64(intervalMin)*60000
 }
 
 func (p teamProvider) pull() (M, error) {
@@ -198,17 +248,27 @@ func (p teamProvider) test() (string, error) {
 	case "webdav":
 		base := strings.TrimRight(strings.TrimSpace(str(p.webdav["url"])), "/")
 		remote := "/" + strings.TrimLeft(strings.TrimSpace(str(p.webdav["remotePath"])), "/")
+		user := str(p.webdav["username"])
+		pass := str(p.webdav["password"])
+		insecure := truthy(p.webdav["allowSelfSigned"])
+		// 先逐级 MKCOL 建出父目录，否则远端目录尚不存在时 PUT 会直接 409 Conflict
+		parts := strings.Split(strings.Trim(remote, "/"), "/")
+		for i := 1; i < len(parts); i++ {
+			dir := "/" + strings.Join(parts[:i], "/")
+			_, _, _ = webdavRequest("MKCOL", base+"/"+encodeSegments(dir), nil, nil, user, pass, insecure)
+		}
 		probe := "/" + strings.TrimLeft(strings.TrimSpace(str(p.webdav["remotePath"])), "/")
 		if idx := strings.LastIndex(probe, "/"); idx >= 0 {
 			probe = probe[:idx+1] + fmt.Sprintf(".floatdo-probe-%d.json", nowMs())
 		}
-		res, _, err := webdavRequest("PUT", base+"/"+encodeSegments(probe), map[string]string{"Content-Type": "application/json"}, []byte(`{"probe":1}`), str(p.webdav["username"]), str(p.webdav["password"]), truthy(p.webdav["allowSelfSigned"]))
+		res, _, err := webdavRequest("PUT", base+"/"+encodeSegments(probe), map[string]string{"Content-Type": "application/json"}, []byte(`{"probe":1}`), user, pass, insecure)
 		if err != nil {
 			return "", err
 		}
 		if res.StatusCode < 200 || res.StatusCode >= 300 {
 			return "", webdavExplain(res.StatusCode, "写入测试文件")
 		}
+		_, _, _ = webdavRequest("DELETE", base+"/"+encodeSegments(probe), nil, nil, user, pass, insecure)
 		return "团队 WebDAV 可读写：" + remote, nil
 	case "s3":
 		prefix := strings.TrimLeft(str(p.s3["prefix"]), "/")
@@ -324,10 +384,6 @@ func buildTeamSnapshot(dispatches []M, now int64) M {
 	return M{"app": "floatdo-team", "version": float64(1), "schemaVersion": float64(snapshotSchemaVersion), "updatedAt": float64(now), "dispatches": kept}
 }
 
-func (a *Backend) teamDispatchListLocked() []M {
-	return toMList(a.store.team["dispatches"])
-}
-
 func (a *Backend) replaceDispatches(list []M) {
 	a.store.mu.Lock()
 	defer a.store.mu.Unlock()
@@ -341,30 +397,80 @@ func (a *Backend) replaceDispatches(list []M) {
 }
 
 func (a *Backend) handleTeamSave(values M) (string, error) {
-	_ = a.store.setConfigPath("team.enabled", truthy(values["enabled"]))
-	name := cleanSpaces(str(values["myName"]))
-	if len([]rune(name)) > 40 {
-		name = string([]rune(name)[:40])
+	if _, ok := values["enabled"]; ok {
+		_ = a.store.setConfigPath("team.enabled", truthy(values["enabled"]))
 	}
-	_ = a.store.setConfigPath("team.myName", name)
-	path := strings.TrimSpace(str(values["path"]))
-	if len([]rune(path)) > 300 {
-		path = string([]rune(path)[:300])
+	if _, ok := values["myName"]; ok {
+		name := cleanSpaces(str(values["myName"]))
+		if len([]rune(name)) > 40 {
+			name = string([]rune(name)[:40])
+		}
+		_ = a.store.setConfigPath("team.myName", name)
 	}
-	_ = a.store.setConfigPath("team.path", path)
-	interval := intOf(values["intervalMin"])
-	if interval < 1 {
-		interval = 5
+	if _, ok := values["path"]; ok {
+		path := strings.TrimSpace(str(values["path"]))
+		if len([]rune(path)) > 300 {
+			path = string([]rune(path)[:300])
+		}
+		_ = a.store.setConfigPath("team.path", path)
 	}
-	if interval > 240 {
-		interval = 240
+	if _, ok := values["intervalMin"]; ok {
+		interval := intOf(values["intervalMin"])
+		if interval < 1 {
+			interval = 5
+		}
+		if interval > 240 {
+			interval = 240
+		}
+		_ = a.store.setConfigPath("team.intervalMin", float64(interval))
 	}
-	_ = a.store.setConfigPath("team.intervalMin", float64(interval))
+	if p := str(values["provider"]); p != "" {
+		if err := a.store.setConfigPath("team.provider", p); err != nil {
+			return "", err
+		}
+	}
+	if wd, ok := values["webdav"].(M); ok {
+		for _, leaf := range []string{"url", "username", "allowSelfSigned"} {
+			if v, exists := wd[leaf]; exists {
+				if err := a.store.setConfigPath("team.webdav."+leaf, v); err != nil {
+					return "", err
+				}
+			}
+		}
+	}
+	if s3, ok := values["s3"].(M); ok {
+		for _, leaf := range []string{"endpoint", "region", "bucket", "forcePathStyle"} {
+			if v, exists := s3[leaf]; exists {
+				if err := a.store.setConfigPath("team.s3."+leaf, v); err != nil {
+					return "", err
+				}
+			}
+		}
+	}
+	// 团队独立凭据只允许走 DPAPI secrets，不接受 config.json 落明文
+	if sec, ok := values["secrets"].(M); ok {
+		secretPairs := []struct{ field, key string }{
+			{"webdavPassword", "team.webdav.password"},
+			{"s3AccessKeyId", "team.s3.accessKeyId"},
+			{"s3SecretKey", "team.s3.secretKey"},
+		}
+		for _, sp := range secretPairs {
+			if v, exists := sec[sp.field]; exists {
+				sv := str(v)
+				if sv != "" {
+					if err := a.store.setSecret(sp.key, sv); err != nil {
+						return "", &appErr{err.Error()}
+					}
+				}
+			}
+		}
+	}
 	a.mu.Lock()
 	a.teamStatus, a.teamLastError = "idle", ""
+	a.teamLastAttemptAt = 0
 	a.mu.Unlock()
 	a.broadcast()
-	if truthy(a.store.cfgGet("team.enabled")) && a.myName() != "" {
+	if a.store.moduleOn("team") && truthy(a.store.cfgGet("team.enabled")) && a.myName() != "" {
 		a.scheduleTeamSync()
 	}
 	return okJSON(), nil
@@ -388,12 +494,51 @@ func (a *Backend) handleTeamTest() (string, error) {
 	return okJSON("message", msg), nil
 }
 
+var teamDiffFields = []string{"deleted", "title", "notes", "assignee", "from", "due", "priority", "status", "doneAt", "deletedAt"}
+
+func (a *Backend) snapshotLocalDispatches() []M {
+	a.store.mu.Lock()
+	defer a.store.mu.Unlock()
+	out := []M{}
+	for _, d := range toMList(a.store.team["dispatches"]) {
+		if n := normDispatch(d); n != nil {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
+// teamNewNotifications 纯函数：对比同步前后的本地派发，挑出需要提醒我的「新派给我的任务」和「我派出的任务被完成回执」。
+func teamNewNotifications(before, after []M, myName string) (assigned []M, receipts []M) {
+	prev := map[string]M{}
+	for _, d := range before {
+		prev[str(d["id"])] = d
+	}
+	for _, d := range after {
+		if truthy(d["deleted"]) {
+			continue
+		}
+		old := prev[str(d["id"])]
+		if myName != "" && str(d["assignee"]) == myName && str(d["from"]) != myName && str(d["status"]) == "open" {
+			if old == nil || truthy(old["deleted"]) || str(old["status"]) != "open" {
+				assigned = append(assigned, d)
+			}
+		}
+		if myName != "" && str(d["from"]) == myName && str(d["assignee"]) != myName && str(d["status"]) == "done" {
+			if old != nil && str(old["status"]) != "done" {
+				receipts = append(receipts, d)
+			}
+		}
+	}
+	return
+}
+
 func (a *Backend) handleTeamSync() (string, error) {
 	if err := a.requireModule("team"); err != nil {
 		return "", err
 	}
 	if !truthy(a.store.cfgGet("team.enabled")) {
-		return "", &appErr{"还没有开启团队协作，请先在「设置 → 团队协作」里打开"}
+		return "", &appErr{"还没有开启团队协作，请先在「团队」视图或「设置 → 团队协作」里打开"}
 	}
 	if a.myName() == "" {
 		return "", &appErr{"请先填写「我的名字」，同事才能把任务派给你"}
@@ -406,6 +551,7 @@ func (a *Backend) handleTeamSync() (string, error) {
 	a.teamRunning = true
 	a.teamStatus = "syncing"
 	a.teamLastError = ""
+	a.teamLastAttemptAt = float64(nowMs())
 	a.mu.Unlock()
 	a.broadcast()
 	fail := func(err error) (string, error) {
@@ -432,19 +578,32 @@ func (a *Backend) handleTeamSync() (string, error) {
 			return fail(&appErr{"团队文件格式不正确（不是浮光团队文件），已停止同步以免覆盖"})
 		}
 	}
-	local := []M{}
-	for _, d := range a.teamDispatchListLocked() {
-		if n := normDispatch(d); n != nil {
-			local = append(local, n)
-		}
-	}
+	local := a.snapshotLocalDispatches()
 	var merged []M
 	var tookRemote, needsPush bool
 	if snapRemote != nil {
-		merged, tookRemote, needsPush = mergeByKey(local, toMList(snapRemote["dispatches"]), normDispatch, []string{"deleted", "title", "notes", "assignee", "from", "due", "priority", "status"})
+		merged, tookRemote, needsPush = mergeByKey(local, toMList(snapRemote["dispatches"]), normDispatch, teamDiffFields)
 	} else {
 		merged, tookRemote, needsPush = local, false, len(local) > 0
 	}
+	// 网络 pull 期间本地可能又新增/修改了派发：写回前再与最新本地做一次 LWW 合并，绝不丢本地新数据
+	currentLocal := a.snapshotLocalDispatches()
+	merged, tookRemote2, needPush2 := mergeByKey(currentLocal, merged, normDispatch, teamDiffFields)
+	tookRemote = tookRemote || tookRemote2
+	needsPush = needsPush || needPush2 || needPushFromLocalNotOnRemote(currentLocal, merged, snapRemote != nil)
+
+	myName := a.myName()
+	a.mu.Lock()
+	baselineDone := a.teamBaselineDone
+	if !baselineDone {
+		a.teamBaselineDone = true
+	}
+	a.mu.Unlock()
+	if baselineDone {
+		assigned, receipts := teamNewNotifications(local, merged, myName)
+		a.emitTeamNotifications(assigned, receipts)
+	}
+
 	pushed := false
 	if snapRemote != nil {
 		if tookRemote {
@@ -457,8 +616,8 @@ func (a *Backend) handleTeamSync() (string, error) {
 			}
 			pushed = true
 		}
-	} else if len(local) > 0 {
-		snap := buildTeamSnapshot(local, nowMs())
+	} else if len(merged) > 0 {
+		snap := buildTeamSnapshot(merged, nowMs())
 		if err := p.push(snap); err != nil {
 			return fail(err)
 		}
@@ -482,6 +641,51 @@ func (a *Backend) handleTeamSync() (string, error) {
 	}
 	a.broadcast()
 	return okJSON("pushed", pushed, "tookRemote", tookRemote, "toast", "团队同步完成："+strings.Join(parts, "，")), nil
+}
+
+// needPushFromLocalNotOnRemote 确保本地存在而远端快照没有的条目会被推上去。
+func needPushFromLocalNotOnRemote(local, final []M, hadRemote bool) bool {
+	if !hadRemote {
+		return len(final) > 0
+	}
+	finalMap := map[string]M{}
+	for _, d := range final {
+		finalMap[str(d["id"])] = d
+	}
+	for _, d := range local {
+		r, ok := finalMap[str(d["id"])]
+		if !ok || numf(d["updatedAt"]) > numf(r["updatedAt"]) {
+			return true
+		}
+	}
+	return false
+}
+
+func (a *Backend) emitTeamNotifications(assigned, receipts []M) {
+	total := len(assigned) + len(receipts)
+	if total == 0 {
+		return
+	}
+	sent := 0
+	for _, d := range assigned {
+		if sent >= 3 {
+			break
+		}
+		a.notify("浮光团队 · 新任务（来自 "+str(d["from"])+"）", str(d["title"]))
+		sent++
+	}
+	for _, d := range receipts {
+		if sent >= 3 {
+			break
+		}
+		a.notify("浮光团队 · 完成回执（"+str(d["assignee"])+"）", str(d["title"]))
+		sent++
+	}
+	if len(assigned) == 1 && len(receipts) == 0 {
+		a.toast("新团队派发（来自 "+str(assigned[0]["from"])+"）："+str(assigned[0]["title"]), "info", 4200)
+	} else if total > 0 {
+		a.toast(fmt.Sprintf("团队新动态：%d 条新派发、%d 条完成回执", len(assigned), len(receipts)), "info", 4200)
+	}
 }
 
 func (a *Backend) handleDispatchAdd(payload M) (string, error) {
@@ -546,14 +750,25 @@ func (a *Backend) findDispatchLocked(id string) M {
 }
 
 func (a *Backend) handleDispatchUpdate(id string, patch M) (string, error) {
+	if err := a.requireModule("team"); err != nil {
+		return "", err
+	}
+	myName := a.myName()
 	a.store.mu.Lock()
 	d := a.findDispatchLocked(id)
 	if d == nil {
 		a.store.mu.Unlock()
 		return "", &appErr{"派发不存在或已撤回"}
 	}
+	if from := str(d["from"]); from != "" && (myName == "" || from != myName) {
+		a.store.mu.Unlock()
+		return "", &appErr{"只有发布人（" + from + "）可以修改这条派发"}
+	}
 	if _, ok := patch["title"]; ok {
 		title := cleanSpaces(str(patch["title"]))
+		if len([]rune(title)) > 200 {
+			title = string([]rune(title)[:200])
+		}
 		if title == "" {
 			a.store.mu.Unlock()
 			return "", &appErr{"派发内容不能为空"}
@@ -568,7 +783,15 @@ func (a *Backend) handleDispatchUpdate(id string, patch M) (string, error) {
 		d["notes"] = n
 	}
 	if _, ok := patch["assignee"]; ok {
-		d["assignee"] = cleanSpaces(str(patch["assignee"]))
+		asg := cleanSpaces(str(patch["assignee"]))
+		if len([]rune(asg)) > 40 {
+			asg = string([]rune(asg)[:40])
+		}
+		if asg == "" {
+			a.store.mu.Unlock()
+			return "", &appErr{"负责人不能为空"}
+		}
+		d["assignee"] = asg
 	}
 	if _, ok := patch["due"]; ok {
 		dd := str(patch["due"])
@@ -594,11 +817,21 @@ func (a *Backend) handleDispatchUpdate(id string, patch M) (string, error) {
 }
 
 func (a *Backend) setDispatchStatus(id, status string) error {
+	if !a.store.moduleOn("team") {
+		return &appErr{"「团队协作」模块未启用"}
+	}
+	myName := a.myName()
 	a.store.mu.Lock()
 	defer a.store.mu.Unlock()
 	d := a.findDispatchLocked(id)
 	if d == nil {
 		return &appErr{"派发不存在或已撤回"}
+	}
+	if myName != "" {
+		asg, from := str(d["assignee"]), str(d["from"])
+		if (asg != "" && asg != myName) && (from != "" && from != myName) {
+			return &appErr{"这条派发是派给 " + asg + " 的，请由本人完成回执"}
+		}
 	}
 	now := float64(nowMs())
 	d["status"] = status
@@ -613,6 +846,9 @@ func (a *Backend) setDispatchStatus(id, status string) error {
 }
 
 func (a *Backend) handleDispatchComplete(id string, done bool) (string, error) {
+	if err := a.requireModule("team"); err != nil {
+		return "", err
+	}
 	status := "open"
 	if done {
 		status = "done"
@@ -626,11 +862,19 @@ func (a *Backend) handleDispatchComplete(id string, done bool) (string, error) {
 }
 
 func (a *Backend) handleDispatchDelete(id string) (string, error) {
+	if err := a.requireModule("team"); err != nil {
+		return "", err
+	}
+	myName := a.myName()
 	a.store.mu.Lock()
 	d := a.findDispatchLocked(id)
 	if d == nil {
 		a.store.mu.Unlock()
 		return "", &appErr{"派发不存在或已撤回"}
+	}
+	if from := str(d["from"]); from != "" && (myName == "" || from != myName) {
+		a.store.mu.Unlock()
+		return "", &appErr{"只有发布人（" + from + "）可以撤回这条派发"}
 	}
 	now := float64(nowMs())
 	d["deleted"] = true
@@ -642,5 +886,3 @@ func (a *Backend) handleDispatchDelete(id string) (string, error) {
 	a.scheduleTeamSync()
 	return okJSON("toast", "已撤回该派发"), nil
 }
-
-var _ = time.Now

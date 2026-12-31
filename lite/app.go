@@ -49,10 +49,12 @@ type Backend struct {
 	didaAuthCancel  chan struct{}
 	didaAuthState   string
 
-	teamStatus     string
-	teamLastError  string
-	teamLastSyncAt float64
-	teamRunning    bool
+	teamStatus        string
+	teamLastError     string
+	teamLastSyncAt    float64
+	teamLastAttemptAt float64
+	teamRunning       bool
+	teamBaselineDone  bool
 
 	dragStartX, dragStartY     int
 	dragHwnd                   uintptr
@@ -1474,7 +1476,12 @@ func (a *Backend) backgroundLoop() {
 			}
 		}
 		if a.store.moduleOn("team") && truthy(a.store.cfgGet("team.enabled")) && a.myName() != "" {
-			go a.handleTeamSync()
+			a.mu.Lock()
+			due := shouldTeamSync(nowMs(), int64(a.teamLastAttemptAt), intOf(a.store.cfgGet("team.intervalMin")))
+			a.mu.Unlock()
+			if due {
+				go a.handleTeamSync()
+			}
 		}
 	}
 }

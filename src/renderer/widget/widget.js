@@ -291,8 +291,8 @@
   // Renderers
   // ---------------------------------------------------------------------
   /** 视图 → 对应模块（待办永远可用；其它视图跟随模块开关） */
-  const VIEW_MODULE = { notes: 'notes', ai: 'ai', focus: 'focus', habits: 'habits', matrix: 'matrix', board: 'kanban', insights: 'insights' };
-  const VIEW_LABEL = { notes: '笔记', ai: 'AI 助手', focus: '专注计时', habits: '习惯打卡', matrix: '四象限矩阵', board: '看板', insights: '统计复盘' };
+  const VIEW_MODULE = { team: 'team', notes: 'notes', ai: 'ai', focus: 'focus', habits: 'habits', matrix: 'matrix', board: 'kanban', insights: 'insights' };
+  const VIEW_LABEL = { team: '团队协作', notes: '笔记', ai: 'AI 助手', focus: '专注计时', habits: '习惯打卡', matrix: '四象限矩阵', board: '看板', insights: '统计复盘' };
 
   const PROJECT_COLORS = ['#D9552A', '#3B82F6', '#10B981', '#8B5CF6', '#F59E0B', '#EC4899', '#14B8A6', '#64748B'];
   function projectById(id) {
@@ -325,6 +325,7 @@
       ui.view = view = 'tasks';
       ui.resetScroll = true;
     }
+    document.body.classList.toggle('view-team', view === 'team');
     document.body.classList.toggle('view-notes', view === 'notes');
     document.body.classList.toggle('view-ai', view === 'ai');
     document.body.classList.toggle('view-focus', view === 'focus');
@@ -360,7 +361,8 @@
     renderSync();
     renderModeSeg();
 
-    if (view === 'notes') renderNotesView(todayS, now);
+    if (view === 'team') renderTeamView(todayS, now);
+    else if (view === 'notes') renderNotesView(todayS, now);
     else if (view === 'ai') renderAiView();
     else if (view === 'focus') renderFocusView();
     else if (view === 'habits') renderHabitsView(todayS);
@@ -370,6 +372,499 @@
     else renderTasksView(todayS, now);
 
     renderPill(todayS, now);
+  }
+
+  // ---------------------------------------------------------------------
+  // Team collaboration view (一级「团队」视图)
+  // ---------------------------------------------------------------------
+  function refreshWidgetState() {
+    return api.getState().then((res) => {
+      if (res && res.ok && res.state) {
+        state = res.state;
+        render();
+      }
+    }).catch(() => {});
+  }
+
+  function tmSort(a, b) {
+    const da = a.status === 'done' ? 1 : 0;
+    const db = b.status === 'done' ? 1 : 0;
+    if (da !== db) return da - db;
+    const ua = Number(a.updatedAt) || 0;
+    const ub = Number(b.updatedAt) || 0;
+    return ub - ua;
+  }
+
+  function renderTeamView(todayS, now) {
+    els.notesBar.hidden = true;
+    els.aiBar.hidden = true;
+    els.noteEditor.hidden = true;
+    els.list.hidden = false;
+    els.footnote.textContent = '';
+    const prevScroll = els.list.scrollTop;
+
+    // 保存正在输入的焦点与光标，避免后台同步广播重绘时打断打字
+    let activeKey = ui.teamFocusKey || '';
+    ui.teamFocusKey = '';
+    let selStart = null;
+    let selEnd = null;
+    const act = document.activeElement;
+    if (!activeKey && act && els.list.contains(act) && act.dataset && act.dataset.tkey) {
+      activeKey = act.dataset.tkey;
+      try {
+        selStart = act.selectionStart;
+        selEnd = act.selectionEnd;
+      } catch {
+        /* input types without selection */
+      }
+    }
+
+    const t = (state && state.team) || {};
+    const myName = t.myName || '';
+    const dispatches = (t.dispatches || []).filter((d) => !d.deleted);
+    const openToMe = myName ? dispatches.filter((d) => d.assignee === myName && d.status === 'open').length : 0;
+    const openByMe = myName ? dispatches.filter((d) => d.from === myName && d.status === 'open').length : 0;
+    els.footnote.textContent = myName
+      ? `我是 ${myName} · 待我完成 ${openToMe} · 我派出待回执 ${openByMe}`
+      : '团队派发 · 设置名字并选好共享位置即可与同事互派任务';
+
+    if (!ui.teamDraft) ui.teamDraft = { title: '', assignee: '', due: '', priority: 0, notes: '' };
+    if (!ui.teamSetup || !ui.teamSetupDirty) {
+      ui.teamSetup = {
+        myName,
+        provider: t.teamProvider || 'inherit',
+        path: t.path || '',
+        intervalMin: Number(t.intervalMin) || 5,
+      };
+      ui.teamSetupDirty = false;
+    }
+
+    els.list.textContent = '';
+    const wrap = h('div', { class: 'tm-view', id: 'teamView' });
+
+    // 顶部状态条
+    let statusText = '未开启';
+    let statusCls = 'muted';
+    if (t.enabled) {
+      if (t.running || t.status === 'syncing') {
+        statusText = '团队同步中…';
+        statusCls = 'syncing';
+      } else if (t.status === 'error') {
+        statusText = '同步失败';
+        statusCls = 'err';
+      } else if (t.lastSyncAt) {
+        statusText = `正常 · 上次 ${fmtTime(t.lastSyncAt)}`;
+        statusCls = 'ok';
+      } else {
+        statusText = '已开启 · 待首次同步';
+        statusCls = 'muted';
+      }
+    }
+    const syncBtn = h('button', {
+      class: 'btn btn-ghost tm-mini-btn',
+      id: 'tmBtnSync',
+      title: '立即拉取团队新任务并上传我的进度',
+      disabled: !t.enabled || !!t.running,
+      onclick: async () => {
+        const r = await api.team.sync();
+        if (r.ok) {
+          if (r.toast && !r.skipped) showToast(r.toast, 'success', 2400);
+        } else {
+          showToast(r.error || '团队同步失败', 'error', 3600);
+        }
+        await refreshWidgetState();
+      },
+    }, '同步');
+    wrap.append(
+      h('div', { class: 'tm-top' },
+        h('span', { class: `tm-status ${statusCls}`, title: t.lastError || statusText }, h('i', { class: 'tm-dot' }), statusText),
+        h('div', { class: 'tm-top-acts' },
+          syncBtn,
+          h('button', { class: 'btn btn-ghost tm-mini-btn', onclick: () => api.openSettings('team') }, '设置'),
+        ),
+      ),
+    );
+    if (t.lastError && t.status === 'error') {
+      wrap.append(h('div', { class: 'tm-err-line' }, t.lastError));
+    }
+
+    // 未开启或缺名字：直接在这里完成最简配置
+    if (!t.enabled || !myName) {
+      const s = ui.teamSetup;
+      const provOptions = [
+        h('option', { value: 'inherit' }, '跟随「多端同步」方式'),
+        h('option', { value: 'folder' }, '共享文件夹（群晖 Drive / SMB 共享盘）'),
+      ];
+      const pathHint = s.provider === 'folder'
+        ? '所有同事的电脑都指向这同一个文件夹（例如 \\\\NAS\\科室共享\\浮光团队），里面会自动生成 floatdo-team.json。'
+        : '复用「设置 → 多端同步」里已配置的 文件夹 / WebDAV / S3 连接；团队文件可与个人文件分开填路径。';
+      const nameInp = h('input', {
+        class: 'tm-inp', 'data-tkey': 'setup-name', value: s.myName, maxlength: 40,
+        placeholder: '例如：张三（同事派发时选的就是这个名字）', autocomplete: 'off',
+        oninput: (e) => { s.myName = e.target.value; ui.teamSetupDirty = true; },
+      });
+      const provSel = h('select', {
+        class: 'tm-inp', 'data-tkey': 'setup-provider',
+        onchange: (e) => { s.provider = e.target.value; ui.teamSetupDirty = true; render(); },
+      }, provOptions);
+      provSel.value = s.provider === 'folder' ? 'folder' : 'inherit';
+      const pathInp = h('input', {
+        class: 'tm-inp tm-grow', 'data-tkey': 'setup-path', value: s.path, maxlength: 300,
+        placeholder: s.provider === 'folder' ? '\\\\NAS\\科室共享\\浮光团队 或 D:\\团队同步\\科室' : '（可选）团队文件位置，留空按默认路径',
+        autocomplete: 'off',
+        oninput: (e) => { s.path = e.target.value; ui.teamSetupDirty = true; },
+      });
+      const pickBtn = h('button', {
+        class: 'btn btn-ghost tm-mini-btn', type: 'button',
+        onclick: async () => {
+          const r = await api.chooseFolder(pathInp.value.trim());
+          if (r && r.ok && r.path) {
+            s.path = r.path;
+            ui.teamSetupDirty = true;
+            ui.teamFocusKey = 'setup-path';
+            render();
+          }
+        },
+      }, '浏览…');
+      const saveBtn = h('button', {
+        class: 'btn btn-primary tm-save-btn', id: 'tmBtnSetupSave', type: 'button',
+        onclick: async () => {
+          const my = String(s.myName || '').trim();
+          if (!my) {
+            showToast('请先填写「我的名字」，同事才能把任务派给你', 'info', 2800);
+            nameInp.focus();
+            return;
+          }
+          if (s.provider === 'folder' && !String(s.path || '').trim()) {
+            showToast('请选择或填写团队共享文件夹路径', 'info', 2800);
+            pathInp.focus();
+            return;
+          }
+          saveBtn.disabled = true;
+          const r = await api.team.save({
+            enabled: true, myName: my, path: String(s.path || '').trim(),
+            intervalMin: s.intervalMin, provider: s.provider,
+          });
+          saveBtn.disabled = false;
+          if (!r.ok) {
+            showToast(r.error || '开启团队协作失败', 'error', 3600);
+            return;
+          }
+          ui.teamSetupDirty = false;
+          ui.teamSetup = null;
+          showToast('团队协作已开启，正在同步…', 'success', 2400);
+          api.team.sync().then((sr) => {
+            if (sr && sr.ok && sr.toast) showToast(sr.toast, 'success', 2400);
+            refreshWidgetState();
+          }).catch(() => {});
+          await refreshWidgetState();
+        },
+      }, '开启团队协作');
+      wrap.append(
+        h('div', { class: 'tm-setup', id: 'tmSetup' },
+          h('div', { class: 'tm-setup-title' }, '三步把科室 / 同事连起来'),
+          h('div', { class: 'tm-setup-desc' }, '不装额外服务器：大家把团队文件放在同一个共享位置（群晖共享文件夹、WebDAV 或 S3），互相派发任务、实时回执完成进度。'),
+          h('div', { class: 'tm-field-label' }, '我的名字'),
+          nameInp,
+          h('div', { class: 'tm-field-label' }, '团队存储位置'),
+          provSel,
+          h('div', { class: 'tm-row-line' }, pathInp, pickBtn),
+          h('div', { class: 'tm-field-hint' }, pathHint),
+          h('div', { class: 'tm-setup-acts' }, saveBtn),
+        ),
+      );
+    } else {
+      // 已开启：快速派发编辑器
+      const d = ui.teamDraft;
+      const members = t.members || [];
+      const dl = h('datalist', { id: 'tmMemberList' }, members.map((m) => h('option', { value: m })));
+      const assigneeInp = h('input', {
+        class: 'tm-inp', 'data-tkey': 'dp-assignee', list: 'tmMemberList', value: d.assignee, maxlength: 40,
+        placeholder: '派给谁（同事名字）', autocomplete: 'off',
+        oninput: (e) => { d.assignee = e.target.value; },
+      });
+      const dueInp = h('input', {
+        class: 'tm-inp tm-due', 'data-tkey': 'dp-due', type: 'date', value: d.due || '', title: '截止日期（可选）',
+        onchange: (e) => { d.due = e.target.value; },
+      });
+      const priSel = h('select', {
+        class: 'tm-inp tm-pri', 'data-tkey': 'dp-priority', title: '优先级',
+        onchange: (e) => { d.priority = Number(e.target.value) || 0; },
+      },
+        h('option', { value: '0' }, '普通'),
+        h('option', { value: '1' }, '低优先'),
+        h('option', { value: '2' }, '中优先'),
+        h('option', { value: '3' }, '高优先'),
+      );
+      priSel.value = String(d.priority || 0);
+
+      const submitDispatch = async () => {
+        const title = String(d.title || '').trim();
+        const assignee = String(d.assignee || '').trim();
+        if (!assignee) {
+          showToast('请填写负责人（同事的名字）', 'info', 2400);
+          assigneeInp.focus();
+          return;
+        }
+        if (!title) {
+          showToast('请填写要派发的任务内容', 'info', 2400);
+          const el = wrap.querySelector('[data-tkey="dp-title"]');
+          if (el) el.focus();
+          return;
+        }
+        const r = await api.team.addDispatch({ title, assignee, due: d.due || null, priority: Number(d.priority) || 0, notes: d.notes || '' });
+        if (!r.ok) {
+          showToast(r.error || '派发失败', 'error', 3600);
+          return;
+        }
+        d.title = '';
+        d.notes = '';
+        d.due = '';
+        d.priority = 0;
+        // 保留负责人方便连续派同一同事的多件事
+        ui.teamTab = 'byMe';
+        ui.teamFocusKey = 'dp-title';
+        if (r.toast) showToast(r.toast, 'success', 2200);
+        await refreshWidgetState();
+      };
+
+      const titleInp = h('input', {
+        class: 'tm-inp tm-grow', 'data-tkey': 'dp-title', value: d.title, maxlength: 200,
+        placeholder: '要派发什么任务？（回车直接派发）', autocomplete: 'off',
+        oninput: (e) => { d.title = e.target.value; },
+        onkeydown: (e) => { if (e.key === 'Enter') { e.preventDefault(); submitDispatch(); } },
+      });
+      const notesInp = h('input', {
+        class: 'tm-inp', 'data-tkey': 'dp-notes', value: d.notes || '', maxlength: 500,
+        placeholder: '补充说明 / 要求（可选）', autocomplete: 'off',
+        oninput: (e) => { d.notes = e.target.value; },
+      });
+      const composer = h('div', { class: 'tm-composer', id: 'tmComposer' },
+        h('div', { class: 'tm-row-line' }, assigneeInp, dueInp, priSel),
+        h('div', { class: 'tm-row-line' },
+          titleInp,
+          h('button', { class: 'btn btn-primary tm-send-btn', id: 'tmBtnDispatch', type: 'button', onclick: submitDispatch }, '派发'),
+        ),
+        notesInp,
+      );
+      wrap.append(dl, composer);
+    }
+
+    // 子页签：派给我 / 我派出 / 全部 / 成员
+    const tabDefs = [
+      ['toMe', `派给我${openToMe ? ' ' + openToMe : ''}`],
+      ['byMe', `我派出${openByMe ? ' ' + openByMe : ''}`],
+      ['all', '全部'],
+      ['members', '成员'],
+    ];
+    const curTab = tabDefs.some(([k]) => k === ui.teamTab) ? ui.teamTab : 'toMe';
+    ui.teamTab = curTab;
+    wrap.append(
+      h('div', { class: 'tm-subtabs', id: 'tmSubtabs' },
+        tabDefs.map(([key, label]) =>
+          h('button', {
+            class: `tm-subtab${curTab === key ? ' active' : ''}`,
+            dataset: { ttab: key },
+            onclick: () => { ui.teamTab = key; ui.teamMemberFilter = ''; render(); },
+          }, label),
+        ),
+      ),
+    );
+
+    if (!t.enabled || !myName) {
+      // 未开启时也展示本机已有的团队派发缓存，方便回看
+    }
+    if (curTab === 'members') {
+      const stats = {};
+      for (const name of (t.members || [])) stats[name] = { open: 0, done: 0 };
+      for (const d of dispatches) {
+        for (const nm of [d.assignee, d.from]) {
+          if (nm) {
+            if (!stats[nm]) stats[nm] = { open: 0, done: 0 };
+          }
+        }
+        if (d.assignee && stats[d.assignee]) {
+          if (d.status === 'done') stats[d.assignee].done++;
+          else stats[d.assignee].open++;
+        }
+      }
+      const box = h('div', { class: 'tm-members' });
+      for (const [nm, st] of Object.entries(stats)) {
+        box.append(
+          h('div', { class: 'tm-member-card', dataset: { member: nm } },
+            h('div', { class: 'tm-member-name' }, nm, nm === myName ? h('span', { class: 'tm-me-tag' }, '我') : null),
+            h('div', { class: 'tm-member-stat' }, `手头待办 ${st.open} · 已完成 ${st.done}`),
+            h('div', { class: 'tm-member-acts' },
+              h('button', { class: 'btn btn-ghost tm-mini-btn', onclick: () => { ui.teamTab = 'all'; ui.teamMemberFilter = nm; render(); } }, '查看任务'),
+              nm !== myName && t.enabled
+                ? h('button', { class: 'btn btn-ghost tm-mini-btn', onclick: () => { ui.teamDraft.assignee = nm; ui.teamFocusKey = 'dp-title'; render(); showToast(`已填入负责人「${nm}」，在上方输入任务即可派发`, 'info', 2600); } }, '派给他')
+                : null,
+            ),
+          ),
+        );
+      }
+      if (!Object.keys(stats).length) box.append(h('div', { class: 'tm-empty' }, '还没有团队成员记录。同步一次或派发第一条任务后，出现过的同事会自动汇总到这里。'));
+      wrap.append(box);
+    } else {
+      if (ui.teamMemberFilter) {
+        const bar = h('div', { class: 'tm-filter-bar' },
+          h('span', {}, `只看涉及「${ui.teamMemberFilter}」的任务`),
+          h('button', { class: 'tm-link-btn', onclick: () => { ui.teamMemberFilter = ''; render(); } }, '清除筛选'),
+        );
+        wrap.append(bar);
+      }
+      let list = dispatches;
+      if (curTab === 'toMe' && myName) list = list.filter((d) => d.assignee === myName);
+      else if (curTab === 'byMe' && myName) list = list.filter((d) => d.from === myName);
+      if (ui.teamMemberFilter) {
+        const mf = ui.teamMemberFilter;
+        list = list.filter((d) => d.assignee === mf || d.from === mf);
+      }
+      list = list.slice().sort(tmSort);
+      if (!list.length) {
+        const msg = !t.enabled
+          ? '开启团队协作后，同事派给你的任务和你的回执会出现在这里。'
+          : curTab === 'toMe'
+            ? '暂时没有派给你的任务。同事派发时会自动出现在这里并弹系统通知。'
+            : curTab === 'byMe'
+              ? '你还没有派发过任务。在上面选好负责人、写下任务点「派发」试试。'
+              : '团队里还没有派发记录。';
+        wrap.append(h('div', { class: 'tm-empty' }, msg));
+      } else {
+        for (const item of list) wrap.append(renderTeamCard(item, myName, todayS));
+      }
+    }
+
+    els.list.append(wrap);
+    if (ui.resetScroll) {
+      els.list.scrollTop = 0;
+      ui.resetScroll = false;
+    } else {
+      els.list.scrollTop = prevScroll;
+    }
+    if (activeKey) {
+      const target = els.list.querySelector(`[data-tkey="${activeKey}"]`);
+      if (target) {
+        try {
+          target.focus({ preventScroll: true });
+          if (selStart !== null && typeof target.setSelectionRange === 'function') target.setSelectionRange(selStart, selEnd);
+        } catch {
+          /* ignore */
+        }
+      }
+    }
+    void now;
+  }
+
+  function renderTeamCard(item, myName, todayS) {
+    const done = item.status === 'done';
+    const isPublisher = !!myName && item.from === myName;
+    const canToggle = !!myName && (item.assignee === myName || item.from === myName);
+    const card = h('div', {
+      class: `tm-card${done ? ' done' : ''}`,
+      dataset: { dispatchId: item.id },
+    });
+
+    if (ui.teamEditId === item.id && ui.teamEditDraft) {
+      const ed = ui.teamEditDraft;
+      const tInp = h('input', { class: 'tm-inp', 'data-tkey': `edit-title-${item.id}`, value: ed.title || '', oninput: (e) => { ed.title = e.target.value; } });
+      const aInp = h('input', { class: 'tm-inp', 'data-tkey': `edit-assignee-${item.id}`, value: ed.assignee || '', oninput: (e) => { ed.assignee = e.target.value; } });
+      const dInp = h('input', { class: 'tm-inp tm-due', type: 'date', 'data-tkey': `edit-due-${item.id}`, value: ed.due || '', onchange: (e) => { ed.due = e.target.value; } });
+      const pSel = h('select', { class: 'tm-inp tm-pri', onchange: (e) => { ed.priority = Number(e.target.value) || 0; } },
+        h('option', { value: '0' }, '普通'), h('option', { value: '1' }, '低优先'), h('option', { value: '2' }, '中优先'), h('option', { value: '3' }, '高优先'));
+      pSel.value = String(ed.priority || 0);
+      const nInp = h('input', { class: 'tm-inp', 'data-tkey': `edit-notes-${item.id}`, value: ed.notes || '', placeholder: '备注（可选）', oninput: (e) => { ed.notes = e.target.value; } });
+      card.append(
+        h('div', { class: 'tm-edit-form' },
+          h('div', { class: 'tm-field-label' }, '任务内容'), tInp,
+          h('div', { class: 'tm-row-line' }, aInp, dInp, pSel),
+          nInp,
+          h('div', { class: 'tm-edit-acts' },
+            h('button', { class: 'btn btn-ghost tm-mini-btn', onclick: () => { ui.teamEditId = ''; ui.teamEditDraft = null; render(); } }, '取消'),
+            h('button', {
+              class: 'btn btn-primary tm-mini-btn',
+              onclick: async () => {
+                const r = await api.team.updateDispatch(item.id, { title: ed.title, assignee: ed.assignee, due: ed.due || null, priority: ed.priority, notes: ed.notes });
+                if (!r.ok) { showToast(r.error || '保存失败', 'error', 3200); return; }
+                ui.teamEditId = '';
+                ui.teamEditDraft = null;
+                showToast('派发已更新', 'success', 1800);
+                await refreshWidgetState();
+              },
+            }, '保存修改'),
+          ),
+        ),
+      );
+      return card;
+    }
+
+    const top = h('div', { class: 'tm-card-top' });
+    if (canToggle) {
+      const chk = h('button', {
+        class: `tm-check${done ? ' done' : ''}`,
+        title: done ? '重新打开' : '标记完成并回执给发布人',
+        'aria-label': done ? `重新打开：${item.title}` : `完成团队任务：${item.title}`,
+        onclick: async () => {
+          const r = await api.team.completeDispatch(item.id, !done);
+          if (!r.ok) { showToast(r.error || '操作失败', 'error', 3000); return; }
+          showToast(done ? '已重新打开' : `已完成，回执会同步给 ${item.from || '发布人'}`, 'success', 2200);
+          await refreshWidgetState();
+        },
+      }, svg('check', 11, 3));
+      top.append(chk);
+    }
+    top.append(h('div', { class: `tm-card-title${done ? ' done' : ''}` }, item.title));
+    if (!canToggle) {
+      top.append(h('span', { class: `tm-state-pill ${done ? 'done' : 'open'}` }, done ? '已完成' : '待处理'));
+    }
+    card.append(top);
+
+    const metaBits = [];
+    if (isPublisher) metaBits.push(`派给 ${item.assignee || '（未填）'}`);
+    else metaBits.push(`来自 ${item.from || '团队'}`);
+    if (item.due) {
+      const overdue = !done && item.due < todayS;
+      metaBits.push(overdue ? `已逾期 ${item.due.slice(5).replace('-', '/')}` : `截止 ${item.due.slice(5).replace('-', '/')}`);
+    }
+    if (Number(item.priority) >= 2) metaBits.push(Number(item.priority) >= 3 ? '高优先级' : '中优先级');
+    if (done && item.doneAt) metaBits.push(`回执于 ${fmtTime(item.doneAt)}`);
+    const metaLine = h('div', { class: 'tm-card-meta' });
+    metaBits.forEach((txt, idx) => {
+      const overdueNow = txt.indexOf('已逾期') === 0;
+      const priNow = txt.indexOf('优先级') >= 0;
+      metaLine.append(h('span', { class: overdueNow ? 'tm-overdue' : priNow ? 'tm-pri-tag' : '' }, txt));
+      if (idx < metaBits.length - 1) metaLine.append(h('span', { class: 'tm-sep' }, '·'));
+    });
+    card.append(metaLine);
+    if (item.notes) card.append(h('div', { class: 'tm-card-notes' }, item.notes));
+
+    const acts = h('div', { class: 'tm-card-acts' });
+    if (isPublisher && done) {
+      acts.append(h('span', { class: 'tm-receipt-ok' }, `✓ ${item.assignee} 已回执完成`));
+    }
+    if (isPublisher) {
+      acts.append(
+        h('button', {
+          class: 'tm-link-btn',
+          onclick: () => {
+            ui.teamEditId = item.id;
+            ui.teamEditDraft = { title: item.title, assignee: item.assignee || '', due: item.due || '', priority: Number(item.priority) || 0, notes: item.notes || '' };
+            render();
+          },
+        }, '编辑'),
+        h('button', {
+          class: 'tm-link-btn danger',
+          onclick: async () => {
+            if (!window.confirm(`撤回派发给 ${item.assignee} 的任务「${item.title}」？`)) return;
+            const r = await api.team.deleteDispatch(item.id);
+            if (!r.ok) { showToast(r.error || '撤回失败', 'error', 3000); return; }
+            await refreshWidgetState();
+          },
+        }, '撤回'),
+      );
+    }
+    if (acts.childNodes.length) card.append(acts);
+    return card;
   }
 
   function renderModeSeg() {
@@ -382,6 +877,17 @@
       b.classList.toggle('active', active);
       b.setAttribute('aria-selected', active ? 'true' : 'false');
       if (allowed) visible++;
+      if (mode === 'team') {
+        const t = (state && state.team) || {};
+        const myName = t.myName || '';
+        const badge = $('teamBadge');
+        const openToMe = myName ? (t.dispatches || []).filter((d) => !d.deleted && d.status === 'open' && d.assignee === myName).length : 0;
+        if (badge) {
+          badge.hidden = openToMe === 0;
+          badge.textContent = openToMe > 99 ? '99+' : String(openToMe);
+        }
+        b.title = openToMe ? `团队协作：有 ${openToMe} 条派给我的任务待完成` : '团队协作：互相派发任务、回执进度';
+      }
     }
     // 可选模块开得多时，把切换条换到标题栏第二行，避免挤在一起
     document.body.classList.toggle('many-modes', visible > 3);
@@ -2441,7 +2947,7 @@
   // ---------------------------------------------------------------------
   async function setView(view) {
     if (!state) return;
-    const known = ['tasks', 'notes', 'ai', 'focus', 'habits', 'matrix', 'board', 'insights'];
+    const known = ['tasks', 'team', 'notes', 'ai', 'focus', 'habits', 'matrix', 'board', 'insights'];
     let next = known.includes(view) ? view : 'tasks';
     if (!viewAllowed(next)) {
       showToast(`「${VIEW_LABEL[next] || next}」模块没有启用：到「设置 → 模块」里打开`, 'info', 2800);
@@ -2453,6 +2959,10 @@
     ui.resetScroll = true;
     ui.doneExpanded = false;
     render();
+    if (next === 'team' && state.team && state.team.enabled && state.team.myName && !state.team.running) {
+      const last = Number(state.team.lastSyncAt) || 0;
+      if (Date.now() - last > 30000) api.team.sync().catch(() => {});
+    }
   }
 
   function applyEditorFields(n) {

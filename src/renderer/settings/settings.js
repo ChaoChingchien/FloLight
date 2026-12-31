@@ -1081,21 +1081,82 @@
   // ---------------------------------------------------------------------
   // Team page
   // ---------------------------------------------------------------------
+  function currentTeamFormProvider() {
+    const sel = $('teamProviderSel');
+    const tp = sel && sel.value ? sel.value : 'inherit';
+    return tp;
+  }
+
   function teamPathHint() {
+    const tp = currentTeamFormProvider();
     const prov = (state.sync && state.sync.provider) || 'off';
-    if (prov === 'folder') return '当前同步方式：本地文件夹。留空 = 团队文件（floatdo-team.json）放在与个人同步相同的文件夹；同事的电脑需要指向同一个共享文件夹（例如群晖 Drive 的共享目录）。';
-    if (prov === 'webdav') return '当前同步方式：WebDAV。填团队文件在服务器上的远程路径，例如 /团队/floatdo-team.json；每位成员都填同一个路径，并且都对所在目录有读写权限。';
-    if (prov === 's3') return '当前同步方式：S3 兼容存储。填团队文件的 key 前缀，例如 team/（默认 team/，会读写该前缀下的 floatdo-team.json）；所有成员要指向同一个 Bucket 与同一个前缀。';
-    if (prov === 'gdrive') return '当前是 Google Drive 直连，暂不支持团队协作；请到「多端同步」改用 文件夹 / WebDAV / S3。';
-    return '还没有选择同步方式：请先到「多端同步」配置 文件夹 / WebDAV / S3，团队协作会复用它们的连接信息。';
+    if (tp === 'folder') {
+      return '独立共享文件夹：floatdo-team.json 会直接放在所选目录里。同事的电脑选「独立共享文件夹」并填完全相同的路径（如群晖 Drive 共享目录或 \\\\NAS\\共享\\团队）即可互联，与个人多端同步互不干扰。';
+    }
+    if (tp === 'webdav') {
+      return '独立团队 WebDAV：所有成员填同一个服务器地址、账号，以及同一个团队文件远程路径（默认 /floatdo/floatdo-team.json）；首次保存会自动创建上级目录。';
+    }
+    if (tp === 's3') {
+      return '独立团队 S3：所有成员指向同一个 Endpoint / Bucket，并填相同的前缀（默认 team/，会在该前缀下读写 floatdo-team.json）与同一套密钥。';
+    }
+    if (prov === 'folder') return '跟随多端同步（本地文件夹）。留空 = 团队文件放在与个人同步相同的文件夹；也可填另一个团队共享目录。';
+    if (prov === 'webdav') return '跟随多端同步（WebDAV）。填团队文件在服务器上的远程路径，例如 /团队/floatdo-team.json；每位成员都填同一个路径。';
+    if (prov === 's3') return '跟随多端同步（S3）。填团队文件的 key 前缀，例如 team/；所有成员要指向同一个 Bucket 与同一个前缀。';
+    if (prov === 'gdrive') return '当前个人同步是 Google Drive 直连，暂不支持团队文件；请改用「独立共享文件夹」或独立 WebDAV / S3。';
+    return '个人多端同步当前是「关闭」状态。若不想配置个人同步，建议把上面「团队存储方式」改为「独立共享文件夹」直接选科室共享目录。';
+  }
+
+  function syncTeamProviderUI() {
+    const t = (state && state.team) || {};
+    const tp = currentTeamFormProvider();
+    if ($('teamWebdavFields')) $('teamWebdavFields').hidden = tp !== 'webdav';
+    if ($('teamS3Fields')) $('teamS3Fields').hidden = tp !== 's3';
+    if ($('btnTeamPathPick')) $('btnTeamPathPick').hidden = tp !== 'folder';
+    const prov = (state.sync && state.sync.provider) || 'off';
+    const label = $('teamPathLabel');
+    const inp = $('teamPath');
+    if (tp === 'folder') {
+      label.textContent = '团队共享文件夹';
+      inp.placeholder = '\\\\NAS\\科室共享\\浮光团队 或 D:\\团队同步\\科室';
+    } else if (tp === 'webdav' || (tp === 'inherit' && prov === 'webdav')) {
+      label.textContent = '团队文件远程路径（WebDAV）';
+      inp.placeholder = '/团队/floatdo-team.json';
+    } else if (tp === 's3' || (tp === 'inherit' && prov === 's3')) {
+      label.textContent = '团队文件 key 前缀（S3）';
+      inp.placeholder = 'team/';
+    } else {
+      label.textContent = '团队文件位置（可选）';
+      inp.placeholder = '（留空 = 使用默认团队文件路径）';
+    }
+    if ($('teamPathHint')) $('teamPathHint').textContent = teamPathHint();
   }
 
   function renderTeam() {
     if (!state || !state.team) return;
     const t = state.team;
+    if ($('tpOptWebdav')) $('tpOptWebdav').hidden = !api.lite;
+    if ($('tpOptS3')) $('tpOptS3').hidden = !api.lite;
     setChecked($('tgTeam'), t.enabled);
     setValue($('teamName'), t.myName || '');
     setValue($('teamPath'), t.path || '');
+    const tp = t.teamProvider || 'inherit';
+    if ($('teamProviderSel') && document.activeElement !== $('teamProviderSel') && $('teamProviderSel').dataset.dirty !== '1') {
+      $('teamProviderSel').value = (!api.lite && tp !== 'folder') ? 'inherit' : tp;
+    }
+    const tw = t.webdav || {};
+    setValue($('twUrl'), tw.url || '');
+    setValue($('twUser'), tw.username || '');
+    setChecked($('twInsecure'), !!tw.allowSelfSigned);
+    if ($('twPassHint')) $('twPassHint').textContent = tw.hasPassword ? '已保存密码；输入新密码并保存可覆盖，留空保持不变。' : '尚未设置密码；将用系统加密保存在本机。';
+    if ($('twPass') && $('twPass').dataset.dirty !== '1') $('twPass').placeholder = tw.hasPassword ? '已保存（留空不修改）' : '请输入密码';
+    const ts = t.s3 || {};
+    setValue($('tsEndpoint'), ts.endpoint || '');
+    setValue($('tsRegion'), ts.region || 'auto');
+    setValue($('tsBucket'), ts.bucket || '');
+    setChecked($('tsForcePath'), !!ts.forcePathStyle);
+    if ($('tsAk') && $('tsAk').dataset.dirty !== '1') $('tsAk').placeholder = ts.hasAccessKeyId ? '已保存（留空不修改）' : '请输入 Access Key ID';
+    if ($('tsSk') && $('tsSk').dataset.dirty !== '1') $('tsSk').placeholder = ts.hasSecretKey ? '已保存（留空不修改）' : '请输入 Secret Key';
+
     const sel = $('teamIntervalSel');
     if (!Array.from(sel.options).some((o) => o.value === String(t.intervalMin))) {
       const o = document.createElement('option');
@@ -1104,9 +1165,7 @@
       sel.append(o);
     }
     sel.value = String(t.intervalMin || 5);
-    const prov = (state.sync && state.sync.provider) || 'off';
-    $('teamPath').placeholder = prov === 'webdav' ? '/团队/floatdo-team.json' : prov === 's3' ? 'team/' : '（留空 = 与个人同步同目录）';
-    $('teamPathHint').textContent = teamPathHint();
+    syncTeamProviderUI();
 
     let st = '';
     let cls = 'text-muted';
@@ -1179,12 +1238,33 @@
   }
 
   function collectTeamForm() {
-    return {
+    const provider = currentTeamFormProvider();
+    const v = {
       enabled: $('tgTeam').checked,
       myName: $('teamName').value.trim(),
       path: $('teamPath').value.trim(),
       intervalMin: Number($('teamIntervalSel').value) || 5,
+      provider: api.lite ? provider : (provider === 'folder' ? 'folder' : 'inherit'),
     };
+    if (api.lite) {
+      v.webdav = {
+        url: $('twUrl').value.trim(),
+        username: $('twUser').value.trim(),
+        allowSelfSigned: $('twInsecure').checked,
+      };
+      v.s3 = {
+        endpoint: $('tsEndpoint').value.trim(),
+        region: $('tsRegion').value.trim() || 'auto',
+        bucket: $('tsBucket').value.trim(),
+        forcePathStyle: $('tsForcePath').checked,
+      };
+      v.secrets = {
+        webdavPassword: $('twPass').value,
+        s3AccessKeyId: $('tsAk').value,
+        s3SecretKey: $('tsSk').value,
+      };
+    }
+    return v;
   }
 
   async function saveTeam({ silent = false } = {}) {
@@ -1194,16 +1274,50 @@
       $('teamName').focus();
       return { ok: false };
     }
+    if (v.enabled && v.provider === 'folder' && !v.path) {
+      showToast('请选择团队共享文件夹', 'error');
+      $('teamPath').focus();
+      return { ok: false };
+    }
+    if (v.provider === 'webdav') {
+      const url = $('twUrl').value.trim();
+      if (url && !/^https?:\/\//i.test(url)) {
+        showToast('团队 WebDAV 地址需以 http:// 或 https:// 开头', 'error');
+        return { ok: false };
+      }
+    }
     const r = await call(api.team.save(v), { silent });
     if (!r.ok) return r;
-    delete $('teamName').dataset.dirty;
-    delete $('teamPath').dataset.dirty;
+    for (const id of ['teamName', 'teamPath', 'teamProviderSel', 'twUrl', 'twUser', 'tsEndpoint', 'tsRegion', 'tsBucket']) {
+      if ($(id)) delete $(id).dataset.dirty;
+    }
+    if (api.lite) {
+      $('twPass').value = '';
+      $('tsAk').value = '';
+      $('tsSk').value = '';
+    }
     if (!silent) showToast('团队协作设置已保存', 'success', 2000);
     return r;
   }
 
   function bindTeam() {
     $('btnTeamSave').addEventListener('click', () => saveTeam());
+    if ($('teamProviderSel')) {
+      $('teamProviderSel').addEventListener('change', () => {
+        $('teamProviderSel').dataset.dirty = '1';
+        syncTeamProviderUI();
+      });
+    }
+    if ($('btnTeamPathPick')) {
+      $('btnTeamPathPick').addEventListener('click', async () => {
+        const res = await call(api.chooseFolder($('teamPath').value.trim()), { silent: true });
+        if (res && res.ok && res.path) {
+          const input = $('teamPath');
+          input.value = res.path;
+          input.dataset.dirty = '1';
+        }
+      });
+    }
     $('btnTeamTest').addEventListener('click', async () => {
       const saved = await saveTeam({ silent: true });
       if (!saved.ok) return;
@@ -1238,11 +1352,12 @@
         $('dpAssignee').focus();
         return;
       }
-      const res = await call(api.team.addDispatch({ title, assignee, due: $('dpDue').value || null, priority: Number($('dpPriority').value) || 0 }));
+      const res = await call(api.team.addDispatch({ title, assignee, due: $('dpDue').value || null, priority: Number($('dpPriority').value) || 0, notes: $('dpNotes') ? $('dpNotes').value.trim() : '' }));
       if (!res.ok) return;
       $('dpTitle').value = '';
       $('dpDue').value = '';
       $('dpPriority').value = '0';
+      if ($('dpNotes')) $('dpNotes').value = '';
       if (res.toast) showToast(res.toast, 'success', 2400);
     });
   }

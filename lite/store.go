@@ -279,7 +279,12 @@ func defaultConfig() M {
 			"provider": "openai", "baseUrl": "https://api.openai.com/v1",
 			"model": "gpt-4o-mini", "transcribeModel": "whisper-1",
 		},
-		"team": M{"enabled": false, "myName": "", "path": "", "intervalMin": 5.0},
+		"team": M{
+			"enabled": false, "myName": "", "path": "", "intervalMin": 5.0,
+			"provider": "inherit",
+			"webdav":   M{"url": "", "username": "", "allowSelfSigned": false},
+			"s3":       M{"endpoint": "", "region": "auto", "bucket": "", "forcePathStyle": true},
+		},
 		"mcp":  M{"port": 38471.0},
 		"modules": mods,
 		"sync": M{
@@ -321,7 +326,7 @@ var allowedConfigPrefixes = []string{
 	"theme", "opacity", "alwaysOnTop", "autoLaunch", "reminders", "shortcutEnabled", "shortcut",
 	"widget", "filter", "dida.region", "dida.clientId", "dida.redirectUri", "dida.autoRefreshMin",
 	"dida.authMode", "ai.provider", "ai.baseUrl", "ai.model", "ai.transcribeModel",
-	"team.enabled", "team.myName", "team.path", "team.intervalMin", "modules",
+	"team.enabled", "team.myName", "team.path", "team.intervalMin", "team.provider", "team.webdav", "team.s3", "modules",
 	"mcp.port",
 	"sync.provider", "sync.intervalMin", "sync.folder", "sync.webdav", "sync.s3", "sync.gdrive",
 }
@@ -339,6 +344,7 @@ var secretKeys = []string{
 	"dida.clientSecret", "dida.accessToken", "dida.refreshToken", "sync.webdav.password",
 	"sync.s3.accessKeyId", "sync.s3.secretKey", "sync.gdrive.clientSecret", "sync.gdrive.accessToken",
 	"sync.gdrive.refreshToken", "ai.apiKey", "mcp.token",
+	"team.webdav.password", "team.s3.accessKeyId", "team.s3.secretKey",
 }
 
 func defaultData() ([]M, []M, []M, []M, M, M, M) {

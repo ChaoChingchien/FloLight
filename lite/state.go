@@ -482,15 +482,32 @@ func (s *Store) buildStateLocked() M {
 		"boardDone":   boardDone,
 		"insights":    insights,
 		"hiddenCount": float64(len(hiddenDida)),
-		"team": M{
-			"enabled": truthy(cfg["team"].(M)["enabled"]), "myName": myName, "path": str(cfg["team"].(M)["path"]),
-			"intervalMin": cfg["team"].(M)["intervalMin"], "provider": str(syncCfg["provider"]),
-			"supported":   containsStr([]string{"folder", "webdav", "s3"}, str(syncCfg["provider"])),
-			"hasProvider": containsStr([]string{"folder", "webdav", "s3"}, str(syncCfg["provider"])),
-			"status":      b.teamStatus, "lastError": b.teamLastError, "lastSyncAt": b.teamLastSyncAt, "running": b.teamRunning,
-			"dispatches": disp, "members": members,
-			"stats": M{"byMe": float64(byMe), "toMe": float64(toMe), "open": float64(openDispatches)},
-		},
+		"team": func() M {
+			teamCfg, _ := cfg["team"].(M)
+			tp := str(teamCfg["provider"])
+			if tp != "folder" && tp != "webdav" && tp != "s3" {
+				tp = "inherit"
+			}
+			effProvider := str(syncCfg["provider"])
+			if tp != "inherit" {
+				effProvider = tp
+			}
+			tw, _ := teamCfg["webdav"].(M)
+			ts, _ := teamCfg["s3"].(M)
+			supported := containsStr([]string{"folder", "webdav", "s3"}, effProvider)
+			return M{
+				"enabled": truthy(teamCfg["enabled"]), "myName": myName, "path": str(teamCfg["path"]),
+				"intervalMin": teamCfg["intervalMin"], "teamProvider": tp, "provider": effProvider, "syncProvider": str(syncCfg["provider"]),
+				"webdav": M{"url": str(tw["url"]), "username": str(tw["username"]), "allowSelfSigned": truthy(tw["allowSelfSigned"]), "hasPassword": s.hasSecretLocked("team.webdav.password")},
+				"s3": M{"endpoint": str(ts["endpoint"]), "region": str(ts["region"]), "bucket": str(ts["bucket"]), "forcePathStyle": truthy(ts["forcePathStyle"]),
+					"hasAccessKeyId": s.hasSecretLocked("team.s3.accessKeyId"), "hasSecretKey": s.hasSecretLocked("team.s3.secretKey")},
+				"supported":   supported,
+				"hasProvider": supported,
+				"status":      b.teamStatus, "lastError": b.teamLastError, "lastSyncAt": b.teamLastSyncAt, "running": b.teamRunning,
+				"dispatches": disp, "members": members,
+				"stats": M{"byMe": float64(byMe), "toMe": float64(toMe), "open": float64(openDispatches)},
+			}
+		}(),
 		"stats": M{
 			"localOpen": float64(len(localOpen)), "localDone": float64(localDoneCount), "notes": float64(noteCount),
 			"didaTotal": float64(len(didaTasks)), "hidden": float64(len(hiddenDida)),
@@ -615,6 +632,13 @@ func (s *Store) setConfigPath(path string, value any) error {
 	if !allowedConfigPath(path) {
 		return &appErr{"不允许修改的设置项：" + path}
 	}
+	// 团队凭据强制走 DPAPI secrets.json，禁止通过 config:set 写入 config.json 明文
+	if strings.HasPrefix(path, "team.") {
+		leafName := path[strings.LastIndexByte(path, '.')+1:]
+		if leafName == "password" || leafName == "secretKey" || leafName == "accessKeyId" || leafName == "token" {
+			return &appErr{"团队凭据请使用 secret:set 保存，不能写入 config.json：" + path}
+		}
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if path == "filter" {
@@ -700,6 +724,21 @@ func (s *Store) setConfigPath(path string, value any) error {
 	}
 	if path == "sync.s3.prefix" {
 		v = strings.TrimLeft(str(v), "/")
+	}
+	if path == "team.provider" {
+		tp := str(v)
+		if tp != "inherit" && tp != "folder" && tp != "webdav" && tp != "s3" {
+			return &appErr{"团队存储方式只能是 inherit、folder、webdav 或 s3"}
+		}
+	}
+	if path == "team.s3.region" && str(v) == "" {
+		v = "auto"
+	}
+	if path == "team.myName" {
+		v = cleanSpaces(str(v))
+		if len([]rune(str(v))) > 40 {
+			v = string([]rune(str(v))[:40])
+		}
 	}
 	node[leaf] = v
 	s.saveConfigLocked()

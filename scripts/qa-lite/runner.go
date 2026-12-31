@@ -276,6 +276,8 @@ func main() {
 	summary["nonClientFrameGone"] = cf != nil && cf["nonClientFrameGone"] == true
 	summary["backdropNone"] = cf != nil && cf["backdropNone"] == true
 	summary["noCaptionStyle"] = cf != nil && cf["noCaptionStyle"] == true
+	tc := readJSON(filepath.Join(outDir, "team-check.json"))
+	summary["teamViewOk"] = tc != nil && tc["ok"] == true
 	summary["processStillAliveAfterFlow"] = processAlive(pid1)
 	if cf != nil {
 		if hv, ok := cf["hwnd"].(float64); ok {
@@ -334,7 +336,7 @@ func main() {
 	summary["pillTopLeftAligned"] = p0 != nil && p0["pillVisualTopLeftUnchanged"] == true
 
 	allOK := true
-	for _, k := range []string{"phase0Ok", "phase1Ok", "phase2Ok", "pillSizeExact", "nonClientFrameGone", "backdropNone", "noCaptionStyle", "processStillAliveAfterFlow", "coldStartCollapsedNoTopmostOk", "gripNativeResizeOk", "pillTopLeftAligned"} {
+	for _, k := range []string{"phase0Ok", "phase1Ok", "phase2Ok", "pillSizeExact", "nonClientFrameGone", "backdropNone", "noCaptionStyle", "teamViewOk", "processStillAliveAfterFlow", "coldStartCollapsedNoTopmostOk", "gripNativeResizeOk", "pillTopLeftAligned"} {
 		if summary[k] != true {
 			allOK = false
 		}

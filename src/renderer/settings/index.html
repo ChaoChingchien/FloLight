@@ -581,7 +581,7 @@
             <div class="row">
               <div class="row-main">
                 <div class="row-label">开启团队协作</div>
-                <div class="row-hint">复用「多端同步」里选定的方式（文件夹 / WebDAV / S3 兼容）和账号；Google Drive 直连暂不支持团队文件</div>
+                <div class="row-hint">可独立选「共享文件夹 / WebDAV / S3」而不必开启个人多端同步；也可以「跟随多端同步」复用已有连接。浮窗顶部「团队」标签可直接派发与查看回执。</div>
               </div>
               <div class="row-ctl"><label class="switch"><input type="checkbox" id="tgTeam" /><span class="track"></span></label></div>
             </div>
@@ -591,13 +591,72 @@
               <div class="field-hint">填同事认得的名字；派发给别人时，负责人也填对方的名字。</div>
             </div>
             <div class="field">
-              <div class="field-label">团队文件位置（含义随同步方式而定）</div>
-              <input class="input mono" id="teamPath" maxlength="300" placeholder="/floatdo/floatdo-team.json" autocomplete="off" spellcheck="false" />
+              <div class="field-label">团队存储方式</div>
+              <select class="input" id="teamProviderSel" aria-label="团队存储方式">
+                <option value="inherit">跟随「多端同步」方式（复用连接信息）</option>
+                <option value="folder">独立共享文件夹（群晖 Drive / SMB 共享盘，推荐）</option>
+                <option value="webdav" id="tpOptWebdav">独立 WebDAV（不跟随个人同步）</option>
+                <option value="s3" id="tpOptS3">独立 S3 兼容存储（不跟随个人同步）</option>
+              </select>
+            </div>
+            <div id="teamWebdavFields" hidden>
+              <div class="field">
+                <div class="field-label">团队 WebDAV 地址</div>
+                <input class="input mono" id="twUrl" maxlength="500" placeholder="https://nas.example.com:5006" autocomplete="off" spellcheck="false" />
+              </div>
+              <div class="dp-grid">
+                <div class="field">
+                  <div class="field-label">用户名</div>
+                  <input class="input" id="twUser" maxlength="200" autocomplete="off" spellcheck="false" />
+                </div>
+                <div class="field">
+                  <div class="field-label">密码</div>
+                  <input class="input" id="twPass" type="password" maxlength="200" placeholder="未设置" autocomplete="new-password" />
+                  <div class="field-hint" id="twPassHint">密码用系统 DPAPI 加密保存在本机。</div>
+                </div>
+              </div>
+              <label class="check-line"><input type="checkbox" id="twInsecure" /> 允许自签名证书（群晖局域网自签 HTTPS 时勾选）</label>
+            </div>
+            <div id="teamS3Fields" hidden>
+              <div class="field">
+                <div class="field-label">S3 Endpoint</div>
+                <input class="input mono" id="tsEndpoint" maxlength="500" placeholder="https://s3.example.com" autocomplete="off" spellcheck="false" />
+              </div>
+              <div class="dp-grid">
+                <div class="field">
+                  <div class="field-label">Region</div>
+                  <input class="input" id="tsRegion" maxlength="50" placeholder="auto" autocomplete="off" spellcheck="false" />
+                </div>
+                <div class="field">
+                  <div class="field-label">Bucket</div>
+                  <input class="input" id="tsBucket" maxlength="100" autocomplete="off" spellcheck="false" />
+                </div>
+              </div>
+              <div class="dp-grid">
+                <div class="field">
+                  <div class="field-label">Access Key ID</div>
+                  <input class="input" id="tsAk" type="password" maxlength="200" placeholder="未设置" autocomplete="off" />
+                </div>
+                <div class="field">
+                  <div class="field-label">Secret Key</div>
+                  <input class="input" id="tsSk" type="password" maxlength="200" placeholder="未设置" autocomplete="new-password" />
+                </div>
+              </div>
+              <label class="check-line"><input type="checkbox" id="tsForcePath" /> 使用 Path-Style 访问（MinIO / 群晖 S3 通常需要）</label>
+              <div class="field-hint">密钥经系统加密存入 secrets.json，不会写进 config.json；留空表示保持已保存的密钥不变。</div>
+            </div>
+            <div class="field">
+              <div class="field-label" id="teamPathLabel">团队文件位置</div>
+              <div class="dp-path-row">
+                <input class="input mono" id="teamPath" maxlength="300" placeholder="/floatdo/floatdo-team.json" autocomplete="off" spellcheck="false" />
+                <button class="btn btn-ghost" id="btnTeamPathPick" type="button" hidden>浏览…</button>
+              </div>
               <div class="field-hint" id="teamPathHint"></div>
             </div>
             <div class="field">
               <div class="field-label">团队同步间隔</div>
               <select class="input select-short" id="teamIntervalSel" aria-label="团队同步间隔">
+                <option value="1">1 分钟（科室高频协作）</option>
                 <option value="2">2 分钟</option>
                 <option value="5">5 分钟</option>
                 <option value="10">10 分钟</option>
@@ -638,6 +697,10 @@
                   <option value="3">高</option>
                 </select>
               </div>
+            </div>
+            <div class="field">
+              <div class="field-label">补充说明（可选）</div>
+              <input class="input" id="dpNotes" maxlength="2000" placeholder="背景、格式要求或交付标准，会随派发一起同步给同事" autocomplete="off" />
             </div>
             <div class="btn-row">
               <button class="btn btn-primary" id="btnDispatchAdd">发布派发</button>

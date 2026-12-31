@@ -1698,3 +1698,29 @@ details.fold > summary:hover {
   border-color: var(--accent, #d9552a);
   color: var(--accent, #d9552a);
 }
+
+.dp-path-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.dp-path-row .input {
+  flex: 1;
+  min-width: 0;
+}
+
+#teamWebdavFields[hidden],
+#teamS3Fields[hidden],
+#btnTeamPathPick[hidden] {
+  display: none !important;
+}
+
+.check-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--ink-2, #6b655c);
+  margin: 4px 0 10px;
+}

@@ -309,9 +309,11 @@ function buildState() {
       myName,
       path: cfg.team.path || '',
       intervalMin: cfg.team.intervalMin,
-      provider: cfg.sync.provider,
-      supported: ['folder', 'webdav', 's3'].includes(cfg.sync.provider),
-      hasProvider: ['folder', 'webdav', 's3'].includes(cfg.sync.provider),
+      teamProvider: cfg.team.provider || 'inherit',
+      provider: cfg.team.provider === 'folder' ? 'folder' : cfg.sync.provider,
+      syncProvider: cfg.sync.provider,
+      supported: ['folder', 'webdav', 's3'].includes(cfg.team.provider === 'folder' ? 'folder' : cfg.sync.provider),
+      hasProvider: ['folder', 'webdav', 's3'].includes(cfg.team.provider === 'folder' ? 'folder' : cfg.sync.provider),
       status: runtime.team.status,
       lastError: runtime.team.lastError,
       lastSyncAt: runtime.team.lastSyncAt,
@@ -1109,11 +1111,12 @@ function tickDida() {
 
 /** 根据当前「多端同步」的方式 + 团队配置，构造读写团队文件的 Provider */
 function makeTeamProvider() {
-  const prov = store.config.sync.provider;
+  const teamProv = (store.config.team && store.config.team.provider) || 'inherit';
+  const prov = teamProv === 'folder' ? 'folder' : store.config.sync.provider;
   const s = store.config.sync;
   const teamPath = String(store.config.team.path || '').trim();
   if (prov === 'folder') {
-    const dir = teamPath || s.folder.dir;
+    const dir = teamPath || (teamProv !== 'folder' ? s.folder.dir : '');
     if (!dir) throw new AppError('请先在「多端同步」里填写同步文件夹，或在团队协作里填写「团队文件夹」');
     const p = new FolderProvider({ dir }, 'floatdo-team.json');
     p.rawSnapshot = true; // 团队文件是 { dispatches: [] }，不做个人快照的 tasks 校验
@@ -1688,6 +1691,9 @@ function registerIpc() {
     store.setConfigPath('team.myName', String(v.myName == null ? '' : v.myName).replace(/\s+/g, ' ').trim().slice(0, 40));
     store.setConfigPath('team.path', String(v.path == null ? '' : v.path).trim().slice(0, 300));
     store.setConfigPath('team.intervalMin', clamp(Number(v.intervalMin) || 5, 1, 240));
+    if (v.provider === 'inherit' || v.provider === 'folder') {
+      store.setConfigPath('team.provider', v.provider);
+    }
     runtime.team.status = 'idle';
     runtime.team.lastError = null;
     runtime.team.lastAttemptAt = Date.now();

@@ -44,6 +44,7 @@ const DEFAULT_CONFIG = {
     enabled: false,
     myName: '',
     path: '',
+    provider: 'inherit',
     intervalMin: 5,
   },
   /** 功能模块开关：关掉的模块在浮窗 / 设置 / 后台调度里完全不出现（见 src/main/modules.js） */
@@ -111,6 +112,7 @@ const ALLOWED_CONFIG_PREFIXES = [
   'team.myName',
   'team.path',
   'team.intervalMin',
+  'team.provider',
   'modules',
   'sync.provider',
   'sync.intervalMin',
