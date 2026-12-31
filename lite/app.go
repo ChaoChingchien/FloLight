@@ -211,7 +211,10 @@ func (a *Backend) windowStateWatchLoop() {
 	ticker := time.NewTicker(400 * time.Millisecond)
 	defer ticker.Stop()
 	for range ticker.C {
-		if a.ctx == nil || a.isQuitting() {
+		if a.isQuitting() {
+			return
+		}
+		if a.ctx == nil {
 			continue
 		}
 		hwnd := findMainWindowHWND()

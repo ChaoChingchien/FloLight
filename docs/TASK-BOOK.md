@@ -422,3 +422,10 @@ python -B "$SKILL/check_run_manifest.py"       .workbuddy/audit/run-manifest.jso
 - **第二层原因（真正渲染根因）**：用户换新版后仍见圆角外白方块（截图 `Clipboard_Screenshot.png`），只读屏幕抓像素测得窗口 10px 透明边距处 RGB 为 `(255,255,255)`。对运行中窗口在线做 7 组 DWM 参数 A/B 对比实验，确认 **`DwmExtendFrameIntoClientArea(MARGINS{-1,-1,-1,-1})` 会在 WebView2 alpha=0 像素下垫一层纯玻璃白底**；改为 **`MARGINS{0,0,0,0}`**（并保留去 `WS_CAPTION`、`DWMSBT_NONE`、`NULL_BRUSH`）后，边距像素立刻变为后方桌面颜色。
 - **真实桌面合成像素终验（非 PrintWindow）**：新实例在真实桌面运行后，BitBlt 抓屏对比窗外与窗口内透明边距：左边缘窗外 `(43,30,30)` vs 边距 `(50,37,37)/(49,37,36)`，上边缘窗外 `(247,247,247)` vs 边距 `(247,247,247)`——完全一致，`REAL DESKTOP TRANSPARENT PROOF PASS = true`。证据截图 `.workbuddy/audit/ui-fix-r5/evidence/live-transparent-proof.png`。
 - **回归验证**：独立桌面 `npm run qa:lite` 全过（含 `noCaptionStyle=true`）、`go test -count=1 ./...` 通过、`npm test` 118/118 通过、`npm run lite` 出包通过。
+
+### 10.9 后台常驻崩溃根治：`too many callback functions`（2026-12-31 19:00）
+
+- **现象与根因**：后台运行的正式实例在运行 12 分 51 秒后退出（exit code 2），stderr 为 `fatal error: too many callback functions`，调用栈指向 `findMainWindowHWND()`（`frameless_windows.go`）由 `windowStateWatchLoop` 每 400ms 定时调用。原因是每次查找主窗口都执行一次 `syscall.NewCallback(EnumWindowsProc)`——Go 运行时的回调 trampoline 只增不减（上限约 2000 个），2000 ÷ 2.5 次/秒 ≈ 800 秒（13.3 分钟）后必崩。`go test` 与短时 `qa:lite` 都因运行时间短而未能暴露该长驻问题。
+- **修复**：`findMainWindowHWND()` 改为纯 Win32 零回调实现——① 原子缓存 HWND 并用 `IsWindow` + PID + 类名校验；② 缓存未命中走 `FindWindowW(FloLightWidgetWindow)` 快路径；③ 仍未命中用 `GetTopWindow` + `GetWindow(GW_HWNDNEXT)` 沿 Z 序遍历兜底。`windowStateWatchLoop` 退出中直接 `return`。
+- **回归测试**：新增 `TestFindMainWindowHWNDNoCallbackLeak`（`lite/callback_leak_windows_test.go`），强制冷缓存连续调用 5000 次（超过 2000 回调上限 2.5 倍）验证不崩溃，并实测建窗查找、缓存命中与销毁后旧句柄自动失效。
+- **验证与部署**：`go test -count=1 ./...` 通过；独立桌面 `npm run qa:lite` 全部通过（`allPassed=true`）；`npm run lite` 构建通过并同步刷新 `dist/FloLight-Lite-1.0.0-win32-x64.zip`。备份用户 `config.json` 后替换桌面实例，新实例 PID 58188 运行正常，`dist/FloLight-Lite/` 下无 `.running-*.exe` 残留。

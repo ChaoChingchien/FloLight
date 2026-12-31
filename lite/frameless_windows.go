@@ -4,6 +4,7 @@ package main
 
 import (
 	"os"
+	"sync/atomic"
 	"syscall"
 	"unsafe"
 )
@@ -13,38 +14,67 @@ var (
 	procDwmSetAttr              = dwmapiDLL.NewProc("DwmSetWindowAttribute")
 	procDwmExtendFrame          = dwmapiDLL.NewProc("DwmExtendFrameIntoClientArea")
 	procSetWindowLongPtrFrame   = user32.NewProc("SetWindowLongPtrW")
-	procEnumWindowsFrame        = user32.NewProc("EnumWindows")
+	procFindWindowWFrame        = user32.NewProc("FindWindowW")
+	procIsWindowFrame           = user32.NewProc("IsWindow")
+	procGetTopWindowFrame       = user32.NewProc("GetTopWindow")
+	procGetWindowFrame          = user32.NewProc("GetWindow")
 	procGetWindowThreadPIDFrame = user32.NewProc("GetWindowThreadProcessId")
 	procIsWindowVisibleFrame    = user32.NewProc("IsWindowVisible")
 	procGetWindowRectFrame      = user32.NewProc("GetWindowRect")
 	procSetWindowPosFrame       = user32.NewProc("SetWindowPos")
+
+	mainWindowHWNDCache atomic.Uintptr
 )
 
+func isMainWindowOfPID(hwnd uintptr, pid uint32) bool {
+	if hwnd == 0 {
+		return false
+	}
+	var wpid uint32
+	procGetWindowThreadPIDFrame.Call(hwnd, uintptr(unsafe.Pointer(&wpid)))
+	if wpid != pid {
+		return false
+	}
+	buf := make([]uint16, 64)
+	n, _, _ := procGetClassNameW.Call(hwnd, uintptr(unsafe.Pointer(&buf[0])), 64)
+	if n == 0 {
+		return false
+	}
+	return syscall.UTF16ToString(buf[:n]) == windowClassName
+}
+
 // findMainWindowHWND 按精确窗口类名查找本进程主窗口句柄（不含托盘消息窗口，也不会误选弹出的对话框）。
+// 严禁在此使用 EnumWindows + syscall.NewCallback：Go 的 Windows 回调 trampoline 只分配不释放（上限约 2000 个），
+// windowStateWatchLoop 每 400ms 调一次，约 13 分钟就会耗尽并触发 fatal error: too many callback functions 崩溃。
+// 这里改为「原子缓存校验 + FindWindowW + GetWindow 沿 Z 序遍历兜底」，全程零回调分配。
 func findMainWindowHWND() uintptr {
 	pid := uint32(os.Getpid())
-	wantClass := windowClassName
-	var found uintptr
-	cb := syscall.NewCallback(func(hwnd uintptr, lparam uintptr) uintptr {
-		var wpid uint32
-		procGetWindowThreadPIDFrame.Call(hwnd, uintptr(unsafe.Pointer(&wpid)))
-		if wpid != pid {
-			return 1
+	if cached := mainWindowHWNDCache.Load(); cached != 0 {
+		isWin, _, _ := procIsWindowFrame.Call(cached)
+		if isWin != 0 && isMainWindowOfPID(cached, pid) {
+			return cached
 		}
-		buf := make([]uint16, 64)
-		n, _, _ := procGetClassNameW.Call(hwnd, uintptr(unsafe.Pointer(&buf[0])), 64)
-		if n == 0 {
-			return 1
+		mainWindowHWNDCache.Store(0)
+	}
+
+	clsPtr, _ := syscall.UTF16PtrFromString(windowClassName)
+	hwnd, _, _ := procFindWindowWFrame.Call(uintptr(unsafe.Pointer(clsPtr)), 0)
+	if isMainWindowOfPID(hwnd, pid) {
+		mainWindowHWNDCache.Store(hwnd)
+		return hwnd
+	}
+
+	// 兜底：沿 Z 序遍历顶层窗口（纯 Win32 调用，无回调），兼容 FindWindowW 未命中的特殊窗口状态
+	const gwHWNDNext = 2
+	cur, _, _ := procGetTopWindowFrame.Call(0)
+	for cur != 0 {
+		if isMainWindowOfPID(cur, pid) {
+			mainWindowHWNDCache.Store(cur)
+			return cur
 		}
-		cls := syscall.UTF16ToString(buf[:n])
-		if cls == wantClass {
-			found = hwnd
-			return 0
-		}
-		return 1
-	})
-	procEnumWindowsFrame.Call(cb, 0)
-	return found
+		cur, _, _ = procGetWindowFrame.Call(cur, gwHWNDNext)
+	}
+	return 0
 }
 
 func windowRectPos(hwnd uintptr) (int, int) {
