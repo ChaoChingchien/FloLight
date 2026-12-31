@@ -1148,7 +1148,7 @@ func (a *Backend) applyPillWindow(hwnd uintptr, useCurPos bool) {
 	}
 	xPx, yPx, wPx, hPx := planPillBounds(in, useCurPos)
 	// Windows 在 SetWindowPos 时也会查询 WM_GETMINMAXINFO 并按 PtMinTrackSize 夹取尺寸：
-	// 必须先把 Wails 的最小尺寸字段设为胶囊尺寸（204×56 DIP），SetWindowPos 才不会被夹回 300×380。
+	// 必须先把 Wails 的最小尺寸字段设为胶囊窗口尺寸（224×68 DIP，可见胶囊 204×48），SetWindowPos 才不会被夹回 300×380。
 	// Wails SetMinSize 内部那次未缩放 MoveWindow 的临时尺寸会被下一行精确 SetWindowPos 覆盖。
 	runtime.WindowSetMinSize(a.ctx, pillWidth, pillHeight)
 	setWindowBoundsPx(hwnd, xPx, yPx, wPx, hPx)

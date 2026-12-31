@@ -326,13 +326,15 @@ func main() {
 		startRes["scale"] = sc
 		startRes["wPx"], startRes["hPx"], startRes["x"], startRes["y"] = w, h, x, y
 		startRes["topmost"] = topmost
-		startRes["ok"] = approx(w, 204*sc, 4) && approx(h, 56*sc, 4) && !topmost && approx(x, 200, 2) && approx(y, 150, 2)
+			startRes["ok"] = approx(w, 224*sc, 4) && approx(h, 68*sc, 4) && !topmost && approx(x, 200, 2) && approx(y, 150, 2)
 	}
 	writeJSON(filepath.Join(outDir, "startup-check.json"), startRes)
 	summary["coldStartCollapsedNoTopmostOk"] = startRes["ok"] == true
+	summary["gripNativeResizeOk"] = p0 != nil && p0["gripResizeOk"] == true
+	summary["pillTopLeftAligned"] = p0 != nil && p0["pillVisualTopLeftUnchanged"] == true
 
 	allOK := true
-	for _, k := range []string{"phase0Ok", "phase1Ok", "phase2Ok", "pillSizeExact", "nonClientFrameGone", "backdropNone", "noCaptionStyle", "processStillAliveAfterFlow", "coldStartCollapsedNoTopmostOk"} {
+	for _, k := range []string{"phase0Ok", "phase1Ok", "phase2Ok", "pillSizeExact", "nonClientFrameGone", "backdropNone", "noCaptionStyle", "processStillAliveAfterFlow", "coldStartCollapsedNoTopmostOk", "gripNativeResizeOk", "pillTopLeftAligned"} {
 		if summary[k] != true {
 			allOK = false
 		}

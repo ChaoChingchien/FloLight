@@ -1136,14 +1136,14 @@ html[data-theme="dark"] .done-check {
   background: var(--danger);
 }
 
-/* resize grip */
+/* resize grip：向内收 8px、24×24，使四角均落在 .card 的 20px 圆角弧内（避免被 overflow:hidden 裁掉点击区） */
 .resize-grip {
   position: absolute;
-  right: 2px;
-  bottom: 2px;
+  right: 8px;
+  bottom: 8px;
   z-index: 4;
-  width: 18px;
-  height: 18px;
+  width: 24px;
+  height: 24px;
   cursor: nwse-resize;
   -webkit-app-region: no-drag;
 }
@@ -1151,10 +1151,10 @@ html[data-theme="dark"] .done-check {
 .resize-grip::after {
   content: "";
   position: absolute;
-  right: 5px;
-  bottom: 5px;
-  width: 7px;
-  height: 7px;
+  right: 4px;
+  bottom: 4px;
+  width: 8px;
+  height: 8px;
   border-right: 1.5px solid var(--ink-3);
   border-bottom: 1.5px solid var(--ink-3);
   border-bottom-right-radius: 3px;
@@ -1172,7 +1172,8 @@ html[data-theme="dark"] .done-check {
 
 .pill {
   position: absolute;
-  inset: 5px;
+  /* 必须与 .card 的 inset:10px 完全一致：保证收起/展开时可见左上角在屏幕上零偏移 */
+  inset: 10px;
   display: none;
   align-items: center;
   gap: 7px;

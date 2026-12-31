@@ -2858,8 +2858,18 @@
       e.preventDefault();
       e.stopPropagation();
       if (api.lite) {
-        // 轻量版：右下角手柄交给 Windows 原生 HTBOTTOMRIGHT 缩放循环，不逐帧发 IPC，DPI 自动换算
-        if (typeof api.widgetResizeNative === 'function') api.widgetResizeNative();
+        // 轻量版：与 Wails 内置 6px 边缘缩放完全相同的原生消息通道 resize:se-resize，
+        // 避免走异步 Go 方法绑定（Backend.Call）导致 ReleaseCapture/PostMessage 延迟、鼠标捕获丢失而缩放失效。
+        // 先清掉残留的 resizeEdge / shouldDrag 并阻止冒泡，防止 window 级 mousedown 监听器拿旧方向（如 s-resize）误缩放。
+        if (window.wails && window.wails.flags) {
+          window.wails.flags.resizeEdge = undefined;
+          window.wails.flags.shouldDrag = false;
+        }
+        if (typeof window.WailsInvoke === 'function') {
+          window.WailsInvoke('resize:se-resize');
+        } else if (typeof api.widgetResizeNative === 'function') {
+          api.widgetResizeNative();
+        }
         return;
       }
       const startX = e.screenX;

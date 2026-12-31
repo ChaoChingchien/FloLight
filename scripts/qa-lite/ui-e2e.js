@@ -71,14 +71,62 @@
         settingsBtnFires: probeWailsCSSDrag(document.getElementById('btnSettings')),
       };
 
+      // 右下角手柄验收：① 网格 9 点 elementFromPoint 均在 grip 内（不被卡片圆角裁掉点击区）；
+      // ② 即使残留错误方向的 resizeEdge（如 s-resize）与 shouldDrag=true，按下 grip 也必须走 Wails 原生 resize:se-resize 并清空残留状态
+      const gripEl = document.getElementById('grip');
+      const gr = gripEl.getBoundingClientRect();
+      let hitCount = 0;
+      for (const fx of [0.15, 0.5, 0.85]) {
+        for (const fy of [0.15, 0.5, 0.85]) {
+          const el = document.elementFromPoint(gr.left + gr.width * fx, gr.top + gr.height * fy);
+          if (el === gripEl) hitCount++;
+        }
+      }
+      const gripHitAllPoints = hitCount === 9;
+      const gripWailsDrag = wProp(gripEl);
+      let gripChannelOk = false;
+      let gripInvokeMsgs = [];
+      (function probeGripChannel() {
+        const orig = window.WailsInvoke;
+        const msgs = [];
+        window.WailsInvoke = function (msg) {
+          msgs.push(msg);
+          return undefined;
+        };
+        try {
+          if (window.wails && window.wails.flags) {
+            window.wails.flags.resizeEdge = 's-resize';
+            window.wails.flags.shouldDrag = true;
+          }
+          gripEl.dispatchEvent(new MouseEvent('mousedown', {
+            bubbles: true, cancelable: true, button: 0, detail: 1, buttons: 1,
+            clientX: gr.left + gr.width / 2, clientY: gr.top + gr.height / 2,
+          }));
+          gripInvokeMsgs = msgs;
+          gripChannelOk = msgs.length === 1 && msgs[0] === 'resize:se-resize' &&
+            (!window.wails || !window.wails.flags || (!window.wails.flags.resizeEdge && !window.wails.flags.shouldDrag));
+        } finally {
+          window.WailsInvoke = orig;
+          if (window.wails && window.wails.flags) {
+            window.wails.flags.resizeEdge = undefined;
+            window.wails.flags.shouldDrag = false;
+          }
+          document.documentElement.style.cursor = '';
+        }
+      })();
+      const gripResizeOk = gripHitAllPoints && gripChannelOk && gripWailsDrag !== 'drag';
+
       const info0 = await getInfo();
       const initDIP = { w: info0.winCfg.width, h: info0.winCfg.height };
       const scale = info0.scale;
+      const cardRectBefore = document.querySelector('.card').getBoundingClientRect();
 
       // 10 次真实按钮收放循环 + 胶囊点击/拖动防误展开
       const cycles = [];
       let pillDragTest = null;
       let pillDragClickGuard = null;
+      let pillVisualTopLeftUnchanged = null;
+      let pillVisualTopLeftDelta = null;
       for (let i = 0; i < 10; i++) {
         if (i === 0 && window.wails && window.wails.flags) {
           // 真实场景：用户鼠标刚从窗口左边缘移开（Wails resizeEdge 残留），紧接着点收起按钮
@@ -88,8 +136,8 @@
         await sleep(420);
         const ci = await getInfo();
         const cState = await getState();
-        const expPW = Math.round(204 * scale);
-        const expPH = Math.round(56 * scale);
+        const expPW = Math.round(224 * scale);
+        const expPH = Math.round(68 * scale);
         const rec = {
           i,
           collapsedFlag: cState.config.widget.collapsed === true,
@@ -102,6 +150,14 @@
           edgeResizeOff: window.wails.flags.enableResize === false,
         };
         if (i === 0) {
+          // 可见胶囊左上角在屏幕上的物理坐标 vs 收起前可见卡片左上角（都是 10 CSS px 内缩），必须零偏移
+          const pr0 = document.getElementById('pill').getBoundingClientRect();
+          const pillVisXPx = ci.x + pr0.left * scale;
+          const pillVisYPx = ci.y + pr0.top * scale;
+          const cardVisXPx = info0.x + cardRectBefore.left * scale;
+          const cardVisYPx = info0.y + cardRectBefore.top * scale;
+          pillVisualTopLeftDelta = { dxPx: pillVisXPx - cardVisXPx, dyPx: pillVisYPx - cardVisYPx };
+          pillVisualTopLeftUnchanged = approx(pillVisXPx, cardVisXPx, 2.5) && approx(pillVisYPx, cardVisYPx, 2.5);
           rec.resizeEdgeCleared = !window.wails || !window.wails.flags || !window.wails.flags.resizeEdge;
           pillDragTest = probeWailsCSSDrag(document.querySelector('.pill-text'));
           // 模拟按下后大幅拖动再松开合成 click，绝不应展开
@@ -160,6 +216,8 @@
       await report('phase0', {
         ok: true,
         headerDragProps, headerNoDragProps, pillDragProps, cssDragPipeline,
+        gripResizeOk, gripHitAllPoints, gripChannelOk, gripInvokeMsgs, gripWailsDrag,
+        pillVisualTopLeftUnchanged, pillVisualTopLeftDelta,
         pillDragTest, pillDragClickGuard, cycles, trackerSaved, expectedAfterMove, preSettingsExpected,
         dpiScale: scale,
         allCollapseSizeOK: cycles.every((c) => c.pillSizeOK && c.collapsedFlag && c.bodyClass),
@@ -240,8 +298,8 @@
         hwnd: ci.hwnd,
         collapsed: ci.collapsed,
         wPx: ci.wPx, hPx: ci.hPx,
-        expectedPxW: Math.round(204 * scale), expectedPxH: Math.round(56 * scale),
-        sizeExact: approx(ci.wPx, 204 * scale, 4) && approx(ci.hPx, 56 * scale, 4),
+        expectedPxW: Math.round(224 * scale), expectedPxH: Math.round(68 * scale),
+        sizeExact: approx(ci.wPx, 224 * scale, 4) && approx(ci.hPx, 68 * scale, 4),
         borderColorAttrHex: '0x' + (borderAttr >>> 0).toString(16),
         borderColorNone: (borderAttr >>> 0) === 0xfffffffe,
         backdropAttr: backdropAttr,

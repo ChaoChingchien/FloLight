@@ -8,8 +8,9 @@ import "math"
 //   - cfg.window.x/y 与 width/height 只描述展开态，胶囊拖动和设置页居中不会覆盖它。
 
 const (
-	pillWidth  = 204
-	pillHeight = 56
+	// 胶囊窗口含与展开卡片相同的 10px 透明外距，可见胶囊本体为 204×48 DIP，可见左上角与卡片重合
+	pillWidth  = 224
+	pillHeight = 68
 
 	widgetMinW = 300
 	widgetMinH = 380

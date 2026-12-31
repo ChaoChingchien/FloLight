@@ -50,8 +50,9 @@ const PRELOAD = path.join(__dirname, '..', 'preload', 'preload.js');
 const WIDGET_HTML = path.join(__dirname, '..', 'renderer', 'widget', 'index.html');
 const SETTINGS_HTML = path.join(__dirname, '..', 'renderer', 'settings', 'index.html');
 
-const COLLAPSED_WIDTH = 204;
-const COLLAPSED_HEIGHT = 56;
+// 含与展开卡片相同的 10px 透明外距（可见胶囊 204×48，可见左上角与卡片重合不跳动）
+const COLLAPSED_WIDTH = 224;
+const COLLAPSED_HEIGHT = 68;
 const MIN_EXPANDED_WIDTH = 300;
 const MAX_EXPANDED_WIDTH = 640;
 const MIN_EXPANDED_HEIGHT = 380;

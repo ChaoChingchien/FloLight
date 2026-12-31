@@ -9,6 +9,8 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -103,6 +105,40 @@ func TestWidgetCSSDeclaresWailsNativeDragRegions(t *testing.T) {
 	}
 	if !strings.Contains(text, "--wails-draggable: no-drag") {
 		t.Fatal("widget.css missing --wails-draggable: no-drag on interactive buttons")
+	}
+}
+
+func TestPillCardInsetAlignedAndConstantsSync(t *testing.T) {
+	cssB, err := os.ReadFile(filepath.Join("..", "src", "renderer", "widget", "widget.css"))
+	if err != nil {
+		t.Skipf("source css unavailable: %v", err)
+	}
+	css := string(cssB)
+	insetOf := func(selector string) string {
+		re := regexp.MustCompile(`(?s)` + regexp.QuoteMeta(selector) + `\s*\{[^}]*?inset:\s*(\d+)px`)
+		m := re.FindStringSubmatch(css)
+		if len(m) < 2 {
+			return ""
+		}
+		return m[1]
+	}
+	cardInset := insetOf(".card")
+	pillInset := insetOf(".pill")
+	if cardInset == "" || pillInset == "" || cardInset != pillInset {
+		t.Fatalf("card inset (%s) and pill inset (%s) must be equal so visible top-left edge does not jump on collapse", cardInset, pillInset)
+	}
+	insetPx, _ := strconv.Atoi(cardInset)
+	if pillWidth != 204+2*insetPx || pillHeight != 48+2*insetPx {
+		t.Fatalf("pill window DIP size (%d×%d) should equal visible 204×48 plus %dpx outer inset on each side", pillWidth, pillHeight, insetPx)
+	}
+	jsB, err := os.ReadFile(filepath.Join("..", "src", "main", "main.js"))
+	if err == nil {
+		js := string(jsB)
+		wantW := regexp.MustCompile(fmt.Sprintf(`COLLAPSED_WIDTH\s*=\s*%d;`, pillWidth)).MatchString(js)
+		wantH := regexp.MustCompile(fmt.Sprintf(`COLLAPSED_HEIGHT\s*=\s*%d;`, pillHeight)).MatchString(js)
+		if !wantW || !wantH {
+			t.Fatalf("Electron COLLAPSED_WIDTH/HEIGHT must match Lite pillWidth/pillHeight (%d×%d)", pillWidth, pillHeight)
+		}
 	}
 }
 
@@ -722,11 +758,11 @@ func TestMCPModuleLifecycleAndTools(t *testing.T) {
 func TestPlanPillAndExpandedBoundsHighDPI(t *testing.T) {
 	// 200% DPI，4K 显示器工作区（物理 3840×2040）
 	work := rectLTRB{0, 0, 3840, 2040}
-	// 收起：物理尺寸必须是 204*2 × 56*2 = 408×112，而不是 204×56 或 182×300
+	// 收起：窗口含与卡片一致的 10px 透明外距，物理尺寸必须是 224*2 × 68*2 = 448×136（可见胶囊 204×48 DIP）
 	px, py, wPx, hPx := planPillBounds(geomPlanInput{
 		Scale: 2.0, CurXPx: 1000, CurYPx: 500, SavedW: 364, SavedH: 600, Work: work,
 	}, true)
-	if px != 1000 || py != 500 || wPx != 408 || hPx != 112 {
+	if px != 1000 || py != 500 || wPx != 448 || hPx != 136 {
 		t.Fatalf("pill physical bounds wrong: (%d,%d,%d,%d)", px, py, wPx, hPx)
 	}
 	// 从胶囊展开：DIP 尺寸回到 364×600，物理尺寸为 728×1200，位置以胶囊左上角为基准
@@ -741,7 +777,7 @@ func TestPlanPillAndExpandedBoundsHighDPI(t *testing.T) {
 	for i := 0; i < 10; i++ {
 		px, py, wPx, hPx = planPillBounds(geomPlanInput{Scale: 2.0, CurXPx: px, CurYPx: py, SavedW: sw, SavedH: sh, Work: work}, true)
 		ex, ey, sw, sh = planExpandedBounds(geomPlanInput{Scale: 2.0, CurXPx: px, CurYPx: py, SavedW: sw, SavedH: sh, Work: work}, true)
-		if wPx != 408 || hPx != 112 || sw != 364 || sh != 600 || dipToPx(sw, 2.0) != 728 || dipToPx(sh, 2.0) != 1200 {
+		if wPx != 448 || hPx != 136 || sw != 364 || sh != 600 || dipToPx(sw, 2.0) != 728 || dipToPx(sh, 2.0) != 1200 {
 			t.Fatalf("cycle %d size drifted: pillPx=%dx%d expandedDIP=%dx%d", i, wPx, hPx, sw, sh)
 		}
 	}

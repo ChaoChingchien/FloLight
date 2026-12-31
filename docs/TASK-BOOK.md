@@ -429,3 +429,12 @@ python -B "$SKILL/check_run_manifest.py"       .workbuddy/audit/run-manifest.jso
 - **修复**：`findMainWindowHWND()` 改为纯 Win32 零回调实现——① 原子缓存 HWND 并用 `IsWindow` + PID + 类名校验；② 缓存未命中走 `FindWindowW(FloLightWidgetWindow)` 快路径；③ 仍未命中用 `GetTopWindow` + `GetWindow(GW_HWNDNEXT)` 沿 Z 序遍历兜底。`windowStateWatchLoop` 退出中直接 `return`。
 - **回归测试**：新增 `TestFindMainWindowHWNDNoCallbackLeak`（`lite/callback_leak_windows_test.go`），强制冷缓存连续调用 5000 次（超过 2000 回调上限 2.5 倍）验证不崩溃，并实测建窗查找、缓存命中与销毁后旧句柄自动失效。
 - **验证与部署**：`go test -count=1 ./...` 通过；独立桌面 `npm run qa:lite` 全部通过（`allPassed=true`）；`npm run lite` 构建通过并同步刷新 `dist/FloLight-Lite-1.0.0-win32-x64.zip`。备份用户 `config.json` 后替换桌面实例，新实例 PID 58188 运行正常，`dist/FloLight-Lite/` 下无 `.running-*.exe` 残留。
+
+### 10.10 右下角手柄缩放失效与收起后左上角跳动修复（2026-12-31 19:05）
+
+| 用户反馈 | 根因 | 修复 | 验证证据 |
+|---|---|---|---|
+| 右下角的拖拽无效 | ① `.card` 有 `border-radius:20px; overflow:hidden`，手柄仅 `right:2px; bottom:2px; 18×18`，外下角离圆弧中心约 25px（超出 20px 半径）被圆角裁掉，点击落在卡片外区域；② 手柄走异步 `Backend.Call('widget:resizeNative')`，在后台 goroutine 执行 `ReleaseCapture`（非窗口属主线程）并延迟 `PostMessage`，鼠标捕获/按键状态已变，原生缩放循环立即退出 | 手柄内收到 `right/bottom:8px; 24×24`（四角均在圆角弧内）；轻量版 `bindGrip` 改为同步清 `resizeEdge/shouldDrag`、`stopPropagation()` 后直接调 `window.WailsInvoke('resize:se-resize')`，与 Wails 内置角缩放完全同一通道 | 独立桌面 E2E：`gripHitAllPoints=true`（3×3 网格 9 点 `elementFromPoint` 全为 grip），预置错误 `resizeEdge='s-resize'` 时按下 grip 只发出 `["resize:se-resize"]`，`gripNativeResizeOk=true` |
+| 缩小之后左上角的边缘移动了 | 展开卡片 `.card` 为 `inset:10px`，收起胶囊 `.pill` 为 `inset:5px`；HWND 左上角没变，但可见圆角边缘从「内缩 10px」变成「内缩 5px」，每次收起/展开可见左上角向左上跳 5 CSS px（200% DPI 下 10 物理像素） | `.pill` 统一改为 `inset:10px`；胶囊窗口尺寸改为 `224×68` DIP（可见胶囊 `204×48` DIP，Electron `COLLAPSED_WIDTH/HEIGHT` 同步为 224/68） | 独立桌面 E2E 实测 `pillVisualTopLeftDelta = {dxPx: 0, dyPx: 0}`，`pillTopLeftAligned=true`；新增 Go 单测 `TestPillCardInsetAlignedAndConstantsSync` 锁定两端常量与 inset 一致 |
+
+**验证与部署**：`cd lite && go test -count=1 ./...` 通过、`npm test` 118/118 通过、独立桌面 `npm run qa:lite` 全部通过（含新增 `gripNativeResizeOk`、`pillTopLeftAligned`）；`npm run lite` 出包并同步刷新 `dist/FloLight-Lite-1.0.0-win32-x64.zip`。备份配置到 `backups/pre-grip-fix-20261231-190347` 后替换桌面实例，新实例 PID 58280 运行正常。
