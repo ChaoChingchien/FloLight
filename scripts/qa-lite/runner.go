@@ -275,6 +275,7 @@ func main() {
 	summary["pillSizeExact"] = cf != nil && cf["sizeExact"] == true
 	summary["nonClientFrameGone"] = cf != nil && cf["nonClientFrameGone"] == true
 	summary["backdropNone"] = cf != nil && cf["backdropNone"] == true
+	summary["noCaptionStyle"] = cf != nil && cf["noCaptionStyle"] == true
 	summary["processStillAliveAfterFlow"] = processAlive(pid1)
 	if cf != nil {
 		if hv, ok := cf["hwnd"].(float64); ok {
@@ -331,7 +332,7 @@ func main() {
 	summary["coldStartCollapsedNoTopmostOk"] = startRes["ok"] == true
 
 	allOK := true
-	for _, k := range []string{"phase0Ok", "phase1Ok", "phase2Ok", "pillSizeExact", "nonClientFrameGone", "backdropNone", "processStillAliveAfterFlow", "coldStartCollapsedNoTopmostOk"} {
+	for _, k := range []string{"phase0Ok", "phase1Ok", "phase2Ok", "pillSizeExact", "nonClientFrameGone", "backdropNone", "noCaptionStyle", "processStillAliveAfterFlow", "coldStartCollapsedNoTopmostOk"} {
 		if summary[k] != true {
 			allOK = false
 		}

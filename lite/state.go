@@ -55,13 +55,13 @@ func normalizeFilter(input M) M {
 		mode = "include"
 	}
 	return M{
-		"projectMode": mode,
-		"projects":     cleanList(input["projects"], 60),
+		"projectMode":     mode,
+		"projects":        cleanList(input["projects"], 60),
 		"excludeKeywords": cleanList(input["excludeKeywords"], 60),
 		"includeKeywords": cleanList(input["includeKeywords"], 60),
-		"excludeTags":  cleanTagsList(input["excludeTags"]),
-		"includeTags":  cleanTagsList(input["includeTags"]),
-		"hideUndated":  truthy(input["hideUndated"]),
+		"excludeTags":     cleanTagsList(input["excludeTags"]),
+		"includeTags":     cleanTagsList(input["includeTags"]),
+		"hideUndated":     truthy(input["hideUndated"]),
 	}
 }
 
@@ -470,24 +470,24 @@ func (s *Store) buildStateLocked() M {
 	didaCfg, _ := cfg["dida"].(M)
 
 	return M{
-		"now":      float64(now),
-		"tasks":    tasks,
-		"todayDone": todayDone,
-		"notes":    notes,
-		"habits":   habits,
-		"focus":    s.focusStateLocked(),
-		"modules":  mods,
-		"moduleList": s.moduleListLocked(),
-		"projects": projects,
-		"boardDone": boardDone,
-		"insights": insights,
+		"now":         float64(now),
+		"tasks":       tasks,
+		"todayDone":   todayDone,
+		"notes":       notes,
+		"habits":      habits,
+		"focus":       s.focusStateLocked(),
+		"modules":     mods,
+		"moduleList":  s.moduleListLocked(),
+		"projects":    projects,
+		"boardDone":   boardDone,
+		"insights":    insights,
 		"hiddenCount": float64(len(hiddenDida)),
 		"team": M{
 			"enabled": truthy(cfg["team"].(M)["enabled"]), "myName": myName, "path": str(cfg["team"].(M)["path"]),
 			"intervalMin": cfg["team"].(M)["intervalMin"], "provider": str(syncCfg["provider"]),
-			"supported": containsStr([]string{"folder", "webdav", "s3"}, str(syncCfg["provider"])),
+			"supported":   containsStr([]string{"folder", "webdav", "s3"}, str(syncCfg["provider"])),
 			"hasProvider": containsStr([]string{"folder", "webdav", "s3"}, str(syncCfg["provider"])),
-			"status": b.teamStatus, "lastError": b.teamLastError, "lastSyncAt": b.teamLastSyncAt, "running": b.teamRunning,
+			"status":      b.teamStatus, "lastError": b.teamLastError, "lastSyncAt": b.teamLastSyncAt, "running": b.teamRunning,
 			"dispatches": disp, "members": members,
 			"stats": M{"byMe": float64(byMe), "toMe": float64(toMe), "open": float64(openDispatches)},
 		},
@@ -498,7 +498,7 @@ func (s *Store) buildStateLocked() M {
 		"dida": M{
 			"connected": s.didaConnectedLocked(), "hasToken": s.hasSecretLocked("dida.accessToken"),
 			"hasCredentials": str(didaCfg["clientId"]) != "" && s.hasSecretLocked("dida.clientSecret"),
-			"region": str(didaCfg["region"]), "clientId": str(didaCfg["clientId"]), "redirectUri": str(didaCfg["redirectUri"]),
+			"region":         str(didaCfg["region"]), "clientId": str(didaCfg["clientId"]), "redirectUri": str(didaCfg["redirectUri"]),
 			"hasClientSecret": s.hasSecretLocked("dida.clientSecret"), "authMode": str(didaCfg["authMode"]),
 			"autoRefreshMin": didaCfg["autoRefreshMin"], "tokenExpiresAt": didaCfg["tokenExpiresAt"],
 			"lists": s.dida["lists"], "totalTasks": float64(len(didaTasks)),
@@ -523,7 +523,7 @@ func (s *Store) buildStateLocked() M {
 		"secureStorage": s.secure,
 		"mcp":           b.mcpPublicLocked(cfg, mods["mcp"].(bool)),
 		"runtime": M{
-			"platform": "win32", "version": appVersion, "dataDir": s.dir, "lite": true,
+			"platform": "win32", "version": appVersion, "buildStamp": buildStamp, "dataDir": s.dir, "lite": true,
 			"launchAtLogin": truthy(cfg["autoLaunch"]), "shortcutRegistered": b.hotkeyRegistered,
 		},
 	}

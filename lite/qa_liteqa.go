@@ -77,6 +77,7 @@ func init() {
 				"ncRight": float64(x+wPx) - float64(ptBR.X), "ncBottom": float64(y+hPx) - float64(ptBR.Y),
 				"x": x, "y": y, "wPx": wPx, "hPx": hPx, "wDIP": wDIP, "hDIP": hDIP, "scale": sc,
 				"work":    M{"left": work.Left, "top": work.Top, "right": work.Right, "bottom": work.Bottom},
+				"style":   readWindowStyle(hwnd),
 				"visible": vis != 0, "hwnd": float64(hwnd), "borderColor": float64(border), "backdrop": float64(backdrop),
 				"winCfg": winCopy, "collapsed": truthy(a.store.cfgGet("widget.collapsed")),
 			}

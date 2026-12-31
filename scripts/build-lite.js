@@ -67,6 +67,9 @@ if (!go) {
   console.error('找不到 Go 工具链：请安装 Go 1.26+ 并加入 PATH（或设置环境变量 GO 指向 go.exe）。');
   process.exit(1);
 }
+const nowD = new Date();
+const pad2 = (n) => String(n).padStart(2, '0');
+const buildStamp = `${nowD.getFullYear()}${pad2(nowD.getMonth() + 1)}${pad2(nowD.getDate())}.${pad2(nowD.getHours())}${pad2(nowD.getMinutes())}`;
 const ver = spawnSync(go, ['version'], { encoding: 'utf8' }).stdout.trim();
 log(`使用 ${ver}`);
 
@@ -77,7 +80,7 @@ const env = { ...process.env, GOFLAGS: '' };
 if (!env.GOPROXY) env.GOPROXY = 'https://proxy.golang.org,direct';
 const build = spawnSync(
   go,
-  ['build', '-tags', 'desktop,production', '-ldflags', '-H windowsgui -s -w', '-o', outExe, '.'],
+  ['build', '-tags', 'desktop,production', '-ldflags', `-H windowsgui -s -w -X main.buildStamp=${buildStamp}`, '-o', outExe, '.'],
   { cwd: LITE, stdio: 'inherit', env },
 );
 if (build.status !== 0) {

@@ -18,6 +18,9 @@ import (
 
 const appVersion = "1.1.0-lite"
 
+// buildStamp 由 scripts/build-lite.js 在构建时通过 -ldflags -X main.buildStamp=... 注入。
+var buildStamp = "dev"
+
 // qaDispatchHook 仅由带 liteqa 构建标签的测试文件注入；正式构建恒为 nil。
 var qaDispatchHook func(*Backend, string, []json.RawMessage) (string, bool)
 

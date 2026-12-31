@@ -246,6 +246,8 @@
         borderColorNone: (borderAttr >>> 0) === 0xfffffffe,
         backdropAttr: backdropAttr,
         backdropNone: backdropAttr === 1,
+        styleHex: '0x' + (ci.style >>> 0).toString(16),
+        noCaptionStyle: ((ci.style >>> 0) & 0x00c00000) === 0,
         ncLeft: ci.ncLeft, ncTop: ci.ncTop, ncRight: ci.ncRight, ncBottom: ci.ncBottom,
         nonClientFrameGone: ci.ncLeft === 0 && ci.ncTop === 0 && ci.ncRight === 0 && ci.ncBottom <= 2,
       });

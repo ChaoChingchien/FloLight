@@ -50,13 +50,20 @@ func main() {
 		OnDomReady:       bk.onDomReady,
 		OnBeforeClose:    bk.onBeforeClose,
 		OnShutdown:       bk.onShutdown,
-		Bind:             []interface{}{bk},
+		SingleInstanceLock: &options.SingleInstanceLock{
+			UniqueId: "cn.floatdo.flight.lite.singleinstance",
+			OnSecondInstanceLaunch: func(_ options.SecondInstanceData) {
+				// 已在运行时再次双击 EXE：唤起已有窗口而不是再起一个进程写同一份 data.json
+				bk.showWindow()
+			},
+		},
+		Bind: []interface{}{bk},
 		Windows: &windows.Options{
-			WindowClassName:                  windowClassName,
+			WindowClassName:                   windowClassName,
 			WebviewIsTransparent:              true,
 			WindowIsTranslucent:               true,
 			BackdropType:                      windows.None, // 不用 Mica/亚克力，避免胶囊后面垫一块方形系统底色
-			DisableFramelessWindowDecorations: true,          // 不画 Windows 窗口外框与 Aero 阴影，胶囊外只留透明像素
+			DisableFramelessWindowDecorations: true,         // 不画 Windows 窗口外框与 Aero 阴影，胶囊外只留透明像素
 			WebviewUserDataPath:               webviewData,
 			WebviewGpuIsDisabled:              false,
 		},

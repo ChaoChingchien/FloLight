@@ -11,6 +11,8 @@ import (
 var (
 	dwmapiDLL                   = syscall.NewLazyDLL("dwmapi.dll")
 	procDwmSetAttr              = dwmapiDLL.NewProc("DwmSetWindowAttribute")
+	procDwmExtendFrame          = dwmapiDLL.NewProc("DwmExtendFrameIntoClientArea")
+	procSetWindowLongPtrFrame   = user32.NewProc("SetWindowLongPtrW")
 	procEnumWindowsFrame        = user32.NewProc("EnumWindows")
 	procGetWindowThreadPIDFrame = user32.NewProc("GetWindowThreadProcessId")
 	procIsWindowVisibleFrame    = user32.NewProc("IsWindowVisible")
@@ -57,8 +59,8 @@ func windowRectPos(hwnd uintptr) (int, int) {
 // moveWindowPhysical 直接用物理屏幕像素移动窗口，保持当前 Z 序（不摘掉置顶）且不抢焦点。
 func moveWindowPhysical(hwnd uintptr, x, y int) {
 	const (
-		swpNoSize    = 0x0001
-		swpNoZOrder  = 0x0004
+		swpNoSize     = 0x0001
+		swpNoZOrder   = 0x0004
 		swpNoActivate = 0x0010
 	)
 	if hwnd == 0 {
@@ -84,4 +86,27 @@ func applyTransparentWindowFrame() {
 	// DWMWA_WINDOW_CORNER_PREFERENCE (33) = DWMWCP_DONOTROUND (1)：胶囊圆角由 CSS 自绘，DWM 不再二次切圆角
 	cornerDontRound := int32(1)
 	procDwmSetAttr.Call(hwnd, 33, uintptr(unsafe.Pointer(&cornerDontRound)), 4)
+
+	// 彻底剥掉 WS_CAPTION（WS_BORDER|WS_DLGFRAME）：WS_OVERLAPPEDWINDOW 即便 WM_NCCALCSIZE=0 也常被 Windows 11 画 1px 外框线。
+	// 保留 WS_THICKFRAME 供原生缩放循环与 WM_GETMINMAXINFO 约束使用。
+	styleIdx := int64(-16) // GWL_STYLE
+	procGetStyle := user32.NewProc("GetWindowLongPtrW")
+	curStyle, _, _ := procGetStyle.Call(hwnd, uintptr(styleIdx))
+	newStyle := uintptr(uint32(curStyle) &^ 0x00C00000)
+	if newStyle != curStyle {
+		procSetWindowLongPtrFrame.Call(hwnd, uintptr(styleIdx), newStyle)
+	}
+	// 整个窗口区域延展为玻璃客户区（margins = -1），配合 WebView2 alpha=0 与 NULL_BRUSH 不铺任何系统底色
+	margins := [4]int32{-1, -1, -1, -1}
+	procDwmExtendFrame.Call(hwnd, uintptr(unsafe.Pointer(&margins[0])))
+	// SWP_FRAMECHANGED 触发非客户区重算（不改位置尺寸 Z 序、不抢焦点）
+	const swpNoMoveNoSizeNoZNoAct = 0x0001 | 0x0002 | 0x0004 | 0x0010 | 0x0020
+	procSetWindowPosFrame.Call(hwnd, 0, 0, 0, 0, 0, swpNoMoveNoSizeNoZNoAct)
+}
+
+func readWindowStyle(hwnd uintptr) float64 {
+	procGetStyle := user32.NewProc("GetWindowLongPtrW")
+	idx := int64(-16)
+	v, _, _ := procGetStyle.Call(hwnd, uintptr(idx))
+	return float64(v)
 }

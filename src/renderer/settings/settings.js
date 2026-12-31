@@ -1573,6 +1573,12 @@
       (m.kind === 'ext' ? extEl : baseEl).append(moduleCard({ ...m, on }));
     }
     renderMcpCard(mods);
+    const footStamp = $('sideBuildStamp');
+    if (footStamp) {
+      const rt = (state && state.runtime) || {};
+      const stamp = String(rt.buildStamp || '').replace('.', ' ').replace(/^(\d{4})(\d{2})(\d{2}) /, '$1-$2-$3 ');
+      footStamp.textContent = `v${rt.version || ''} · ${stamp && stamp !== '' ? '构建 ' + stamp : '开发构建'}`;
+    }
     // 关掉的模块：设置页导航里对应入口一起隐藏；如果正停在那一页就退回「常规」
     let currentHidden = false;
     for (const b of qsa('#nav .nav-item')) {
