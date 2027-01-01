@@ -4,7 +4,7 @@
 |---|---|
 | 任务编号 | `floatdo-1.0` ／ 本次审计运行 `audit-2026-12-31` |
 | 任务书版本 | v1.0（2026-12-31） |
-| 仓库 | https://github.com/ChaoChingchien/floatdo （`main` 分支） |
+| 仓库 | https://github.com/ChaoChingchien/FloLight （`main` 分支） |
 | 验收方式 | 34 个节点检查点 + 1 个最终验收，共 **35 个检查点**，按 `N1 → N11 → 最终验收` 顺序逐项检查 |
 | 最终状态 | **主链 35/35 通过**；按质量门记为 `completed_with_omissions`（唯一可选省略：未在真机 / 模拟器上启动 APK，见 §8） |
 | 机器可读档案 | `.workbuddy/audit/`：`task-contract.json`、`task-graph.json`、`checkpoint-chain.json`、`evidence-ledger.json`、`verification-report.json`、`review-queue.json`、`run-manifest.json`、`final_report.md` |
@@ -71,7 +71,7 @@
 | D5 | 手机端 PWA 源码 | `mobile/` | P0 | ✅ 已交付 |
 | D6 | 自动化测试（15 个文件、107 个用例） | `test/` | P0 | ✅ 107/107 通过 |
 | D7 | 文档、协议、CI | `README.md`、`docs/ANDROID.md`、`docs/FEATURES.md`、`docs/REFERENCES.md`、`docs/TASK-BOOK.md`、`LICENSE`、`.github/workflows/test.yml` | P1 | ✅ 已交付 |
-| D8 | GitHub 仓库 | https://github.com/ChaoChingchien/floatdo （`main`） | P0 | ✅ 已推送 |
+| D8 | GitHub 仓库 | https://github.com/ChaoChingchien/FloLight （`main`） | P0 | ✅ 已推送 |
 | D9 | 验收档案（合同 / 任务图 / 检查点链 / 证据台账 / 验证报告 / 运行清单） | `.workbuddy/audit/`（本机） | P1 | ✅ 校验通过 |
 
 ---
@@ -220,7 +220,7 @@
 |---|---|---|---|
 | **CP-DL1** 全量测试通过（15 个测试文件、107 用例、0 失败） | ✅ passed | 审计首轮 `npm test` 为 105/106（`ai.test.js` 第 294 行跨天失败）→ 修复 `buildMeetingMessages` 后重跑 107/107（见 CP-A4）。 | `.workbuddy/audit/evidence/npm-test.txt`：`# tests 107 / # pass 107 / # fail 0 / exit=0`；`test/` 15 个 `*.test.js` |
 | **CP-DL2** 文档与素材齐全（README 一至九章、ANDROID / FEATURES / REFERENCES / TASK-BOOK、LICENSE、CI、23 张截图） | ✅ passed | 无（本轮同步更新 README 测试数 106 → 107，并新增本任务书）。 | `deliverables.txt`（ls 输出）；`docs/screenshots` 23 张；`README.md` 418 行；`docs/TASK-BOOK.md` 本文件 |
-| **CP-DL3** GitHub 发布：远端指向仓库、main 含全部提交、HEAD == origin/main、工作区干净 | ✅ passed | 无。 | `git remote -v` → `https://github.com/ChaoChingchien/floatdo.git`；提交链 `3ef26e7 → 8d6e355 → 0c76f07 → c71cb1a → 634ed0e → 41b7ad7 → <本次修复+任务书提交>`；`HEAD == origin/main`，`git status --short` 为空（`evidence/git.txt`） |
+| **CP-DL3** GitHub 发布：远端指向仓库、main 含全部提交、HEAD == origin/main、工作区干净 | ✅ passed | 无。 | `git remote -v` → `https://github.com/ChaoChingchien/FloLight.git`；提交链 `3ef26e7 → 8d6e355 → 0c76f07 → c71cb1a → 634ed0e → 41b7ad7 → <本次修复+任务书提交>`；`HEAD == origin/main`，`git status --short` 为空（`evidence/git.txt`） |
 | **CP-DL4** 文档与实现 / 验收记录一致，验证边界如实披露 | ✅ passed | 无。 | `README.md:89`「运行 107 个单元测试 / 端到端测试」；README「已知限制」手机端条目；`docs/ANDROID.md`「验证状态」；本任务书 §8 与 `task-contract.json` 的 `exclusions / pending_questions` 一致 |
 
 ### 最终验收（FINAL-ACCEPTANCE）
@@ -301,7 +301,7 @@
 ### 9.3 复现验收命令
 
 ```bash
-cd floatdo
+cd FloLight
 npm test                                  # 107 个用例
 npm run android                           # 重新同步 mobile/ 并构建 APK → dist/FloLight-android-debug.apk
 

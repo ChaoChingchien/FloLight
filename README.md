@@ -67,8 +67,8 @@
 环境要求：Windows 10 / 11，[Node.js](https://nodejs.org/) 18 及以上（开发时用的是 Node 22）。
 
 ```bash
-git clone <你的仓库地址> floatdo
-cd floatdo
+git clone https://github.com/ChaoChingchien/FloLight.git
+cd FloLight
 npm install
 npm start
 ```
